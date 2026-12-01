@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Bup.Analytics</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Logging/ObservationData.cs" Link="Core/ObservationData.cs" />
+    <Compile Include="../../Assets/Scripts/Logging/RemoteLaunchRequest.cs" Link="Core/RemoteLaunchRequest.cs" />
+    <Compile Include="../../Assets/Scripts/Logging/HazardReactionMeasurement.cs" Link="Core/HazardReactionMeasurement.cs" />
+    <None Update="connection.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="queue.connection.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="Simulations.cs" />
+  </ItemGroup>
+</Project>

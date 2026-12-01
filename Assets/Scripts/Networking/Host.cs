@@ -22,6 +22,7 @@ public class Host : NetworkSystem
     bool[] _playerReadyStatus = new bool[UNetConfig.MaxPlayers];
     float _lastPoseUpdateSent;
     int _selectedExperiment;
+    Vector2 launchScroll;
     const float PoseUpdateInterval = 0.01f;
 
     TrafficLightsSystem _lights;
@@ -62,6 +63,16 @@ public class Host : NetworkSystem
     {
         _host.Shutdown();
         _currentState = NetState.Disconnected;
+    }
+
+    public void StartRemote(NetworkingManager.Trial trial)
+    {
+        currentTrial = trial;
+        _selectedExperiment = trial.experimentIndex;
+        _playerRoles[PlayerId] = trial.roleIndex;
+        _playerSys.SelectMode(trial.InputMode);
+        PrepareSimulation();
+        startSimulation = true;
     }
 
     //handles ping message
@@ -185,7 +196,7 @@ public class Host : NetworkSystem
             for (int i = 0; i < roles.Length; i++)
             {
                 bool selected = host._playerRoles[player] == i;
-                GUIStyle style = selected ? ProfessionalGUI.SelectedButton : ProfessionalGUI.Button;
+                GUIStyle style = selected ? LaunchMenuGUI.SelectedButton : LaunchMenuGUI.Button;
                 string roleName = roles[i].Name == "Driver" ? "Sürücü" : roles[i].Name;
                 if (GUILayout.Button((selected ? "✓  " : "") + roleName, style))
                 {
@@ -290,15 +301,17 @@ public class Host : NetworkSystem
     public override void OnGUI(bool RunTrialSequenceAutomatically)
     {
         ProfessionalGUI.Ensure();
+        if (RemoteDrivingSession.Request != null && _currentState == NetState.Lobby) return;
+        bool showLaunchMenu = !RunTrialSequenceAutomatically && _currentState == NetState.Lobby;
         if (!RunTrialSequenceAutomatically)
         {
             if (_currentState == NetState.Lobby)
             {
-                float panelWidth = Mathf.Min(610f, Screen.width - 40f);
-                float panelHeight = Mathf.Min(760f, Screen.height - 40f);
-                GUILayout.BeginArea(new Rect(28f, 22f, panelWidth, panelHeight), ProfessionalGUI.Panel);
-                GUILayout.Label("DENEY KONTROL MERKEZİ", ProfessionalGUI.Header);
-                GUILayout.Label("Durum: Hazır  •  Bağlı katılımcı: " + _host.NumRemotePlayers, ProfessionalGUI.SubHeader);
+                bool prepared = _transitionPhase == TransitionPhase.WaitingForAwakes;
+                LaunchMenuGUI.Begin(prepared ? "Sürüşe hazırsın" : "Sürüşünü hazırla",
+                    prepared ? "Hazırlık tamamlandı. Hazır olduğunda yola çık." : "Senaryonu, katılımcı rolünü ve kontrol modunu seç.",
+                    prepared ? 3 : 2, ref launchScroll);
+                GUILayout.Label("OTURUM AÇIK  •  Bağlı katılımcı: " + _host.NumRemotePlayers, ProfessionalGUI.Muted);
             }
         } else
         {
@@ -308,20 +321,16 @@ public class Host : NetworkSystem
         {
             case NetState.Lobby:
             {
-                    if (_transitionPhase == TransitionPhase.WaitingForAwakes)
+                    if (_transitionPhase == TransitionPhase.LoadingLevel)
                     {
-                        string playerReadyStr = "Ready:\t";
-                        string playerRolesStr = "Role :\t";
-                        for (int i = 0; i < UNetConfig.MaxPlayers; i++)
-                        {
-                            playerReadyStr += (_playerReadyStatus[i]?"1":"0") + "\t";
-                            playerRolesStr += _playerRoles[i] + "\t";
-                        }
-                        GUILayout.Label("SAHNE HAZIRLANIYOR", ProfessionalGUI.Section);
-                        GUILayout.Label(playerReadyStr, ProfessionalGUI.Muted);
-                        GUILayout.Label(playerRolesStr, ProfessionalGUI.Muted);
-                        GUILayout.Label("Tüm bileşenler yüklendi. Simülasyonu başlatabilirsiniz.", ProfessionalGUI.Label);
-                        if (GUILayout.Button("Simülasyonu Başlat", ProfessionalGUI.PrimaryButton) || RunTrialSequenceAutomatically)
+                        GUILayout.Label("ŞEHİR HAZIRLANIYOR", ProfessionalGUI.Section);
+                        GUILayout.Label("Yollar, araçlar ve senaryo yükleniyor. Lütfen bekle.", ProfessionalGUI.Label);
+                    }
+                    else if (_transitionPhase == TransitionPhase.WaitingForAwakes)
+                    {
+                        GUILayout.Label("HER ŞEY HAZIR", ProfessionalGUI.Section);
+                        GUILayout.Label("Kontrollerini ve çevreni kontrol et. Hazır olduğunda sürüşü başlat.", ProfessionalGUI.Label);
+                        if (GUILayout.Button("Sürüşü başlat", showLaunchMenu ? LaunchMenuGUI.PrimaryButton : ProfessionalGUI.PrimaryButton) || RunTrialSequenceAutomatically)
                         {
                             if (!startSimulation) {
                                 NetworkingManager.Instance.StartRecording();
@@ -343,7 +352,7 @@ public class Host : NetworkSystem
                             for (int i = 0; i < _lvlManager.Experiments.Length; i++)
                             {
                                 bool selected = i == _selectedExperiment;
-                                GUIStyle style = selected ? ProfessionalGUI.SelectedButton : ProfessionalGUI.Button;
+                                GUIStyle style = selected ? LaunchMenuGUI.SelectedButton : LaunchMenuGUI.Button;
                                 if (GUILayout.Button((selected ? "✓  " : "") + _lvlManager.Experiments[i].Name, style))
                                 {
                                     _selectedExperiment = i;
@@ -359,7 +368,7 @@ public class Host : NetworkSystem
                             GUILayout.Space(12f);
                             bool rolesReady = AllRolesSelected();
                             GUI.enabled = rolesReady;
-                            if (GUILayout.Button(rolesReady ? "Deneyi Hazırla" : "Devam etmek için rol seçin", ProfessionalGUI.PrimaryButton))
+                            if (GUILayout.Button(rolesReady ? "Seçimleri onayla ve hazırlan" : "Devam etmek için rol seçin", LaunchMenuGUI.PrimaryButton))
                                 PrepareSimulation();
                             GUI.enabled = true;
                         }
@@ -374,7 +383,6 @@ public class Host : NetworkSystem
             break;
         }
 
-        if (!RunTrialSequenceAutomatically && _currentState == NetState.Lobby)
-            GUILayout.EndArea();
+        if (showLaunchMenu) LaunchMenuGUI.End();
     }
 }

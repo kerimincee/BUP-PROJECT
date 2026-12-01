@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -62,11 +62,17 @@ public class NetworkingManager : MonoBehaviour
     public bool hideGui = false;
     public bool RunTrialSequenceAutomatically;
     public bool recordVideos = false;
+    public string participantCode = "";
+    Vector2 launchScroll;
+    bool showLogTools;
+    bool pedestrianRunning;
 
     static int CurrentTrialIndex;
 
     void NextTrial()
     {
+        if (RemoteDrivingSession.Persistent) { ReturnToWaitingRoom(); return; }
+        if (RemoteDrivingSession.Requested) { Application.Quit(); return; }
         CurrentTrialIndex++;
         Destroy(gameObject);
         if (CurrentTrialIndex < trials.Length)
@@ -109,8 +115,75 @@ public class NetworkingManager : MonoBehaviour
 
     public Trial[] trials;
 
+    IEnumerator Start()
+    {
+        if (!RemoteDrivingSession.Requested) yield break;
+        yield return null;
+        while (RemoteDrivingSession.Persistent && RemoteDrivingSession.Request == null) yield return null;
+        if (RemoteDrivingSession.Request == null) { Application.Quit(2); yield break; }
+        if (RemoteDrivingSession.Request.configuration.IsPedestrian)
+        {
+            pedestrianRunning = true; hideGui = true; RunTrialSequenceAutomatically = false;
+            participantCode = RemoteDrivingSession.Request.participant_code;
+            yield return SceneManager.LoadSceneAsync("MainScene");
+            var course = Resources.Load<GameObject>("PedestrianCourse");
+            if (course == null)
+            {
+                var failed = new DrivingObservationRecorder(participantCode, 50, "pedestrian_route_v1");
+                failed.End("interrupted", "Yaya güzergâhı build içinde bulunamadı.");
+                Debug.LogError("Yaya güzergâhı build içinde bulunamadı."); ReturnToMainMenu(); yield break;
+            }
+            Instantiate(course);
+            yield break;
+        }
+        int experimentIndex = Array.FindIndex(Experiments, e => e != null && e.GetComponent<FiveEventDrivingScenario>() != null);
+        if (experimentIndex < 0) { Debug.LogError("Bu build uzak şehir deneyini içermiyor."); Application.Quit(3); yield break; }
+        int driverRole = Array.FindIndex(Experiments[experimentIndex].Roles, r => r.Name == "Driver");
+        if (driverRole < 0) { Debug.LogError("Driver rolü bulunamadı."); Application.Quit(3); yield break; }
+        participantCode = RemoteDrivingSession.Request.participant_code;
+        hideGui = true;
+        RunTrialSequenceAutomatically = false;
+        var remoteTrial = new Trial { experimentIndex = experimentIndex, roleIndex = driverRole,
+            InputMode = global::PlayerSystem.InputMode.Flat, experimentParameters = new ExperimentParameter[0] };
+        var host = new Host(_levelManager, _playerSystem, _aiCarSystem, _logger, _fixedLogger, remoteTrial);
+        _netSystem = host;
+        host.StartRemote(remoteTrial);
+    }
+
+    void ReturnToWaitingRoom()
+    {
+        FindObjectOfType<PedestrianRouteScenario>()?.EndInterrupted();
+        Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+        _netSystem?.Shutdown();
+        _netSystem = null;
+        Time.timeScale = 1f;
+        RemoteDrivingSession.Clear();
+        // Awake on the replacement scene runs before this object's deferred destruction.
+        if (Instance == this) Instance = null;
+        Destroy(gameObject);
+        SceneManager.LoadScene(0);
+    }
+
+    public void ReturnToMainMenu()
+    {
+        if (RemoteDrivingSession.Persistent) { ReturnToWaitingRoom(); return; }
+        if (RemoteDrivingSession.Requested) { Application.Quit(); return; }
+        _netSystem?.Shutdown();
+        Time.timeScale = 1f;
+        Destroy(gameObject);
+        SceneManager.LoadScene(0);
+    }
+
     void OnGUI()
     {
+        if (pedestrianRunning) return;
+        if (RemoteDrivingSession.Persistent && _netSystem == null)
+        {
+            LaunchMenuGUI.Begin("Simülasyonun başlatılması bekleniyor…", "Simülasyon masaüstü uygulamasından başlatılacak.", 1, ref launchScroll);
+            GUILayout.Label(RemoteDrivingSession.Error ?? (RemoteDrivingSession.DirectMode ? CloudSimulationRunner.StatusMessage : "Oyun hazır. Operatörün başlatma komutu bekleniyor."), ProfessionalGUI.Label);
+            LaunchMenuGUI.End();
+            return;
+        }
         if (hideGui)
         {
             if (_netSystem == null)
@@ -128,26 +201,28 @@ public class NetworkingManager : MonoBehaviour
         {
             if (_netSystem == null)
             {
-                ProfessionalGUI.Ensure();
-                float panelWidth = Mathf.Min(460f, Screen.width - 40f);
-                GUILayout.BeginArea(new Rect(28f, 28f, panelWidth, 345f), ProfessionalGUI.Panel);
-                GUILayout.Label("BUP SÜRÜŞ SİMÜLATÖRÜ", ProfessionalGUI.Header);
-                GUILayout.Label("Deney yönetimi ve sürücü değerlendirme sistemi", ProfessionalGUI.SubHeader);
-                GUILayout.Label("OTURUM", ProfessionalGUI.Section);
+                LaunchMenuGUI.Begin("Oturumunu başlat", "Yeni bir sürüş oturumu oluştur veya mevcut bir oturuma katıl.", 1, ref launchScroll);
+                GUILayout.Label("KATILIMCI KODU", ProfessionalGUI.Section);
+                participantCode = GUILayout.TextField(participantCode, 64, LaunchMenuGUI.TextField);
+                GUILayout.Label("Örn. P001. Boş bırakırsan oturum için rastgele kod oluşturulur.", ProfessionalGUI.Muted);
+                GUILayout.Label("NASIL DEVAM ETMEK İSTERSİN?", ProfessionalGUI.Section);
+                GUILayout.Label("Bu bilgisayarda senaryonu seçip sürüşü yönet.", ProfessionalGUI.Muted);
 
-                if (RunTrialSequenceAutomatically || GUILayout.Button("Sunucu Olarak Başlat", ProfessionalGUI.PrimaryButton))
+                if (RunTrialSequenceAutomatically || GUILayout.Button("Sürüş oturumu oluştur", LaunchMenuGUI.PrimaryButton))
                 {
                     _netSystem = new Host(_levelManager, _playerSystem, _aiCarSystem, _logger, _fixedLogger, trials[CurrentTrialIndex]);
                 }
-                if (!RunTrialSequenceAutomatically && GUILayout.Button("İstemci Olarak Bağlan", ProfessionalGUI.Button))
+                GUILayout.Space(14f);
+                GUILayout.Label("Başka bir bilgisayardaki oturuma bağlan.", ProfessionalGUI.Muted);
+                if (!RunTrialSequenceAutomatically && GUILayout.Button("Bir oturuma katıl", LaunchMenuGUI.Button))
                 {
                     _netSystem = new Client(_levelManager, _playerSystem, _aiCarSystem, _logger, _fixedLogger);
                 }
 
                 GUILayout.Space(12f);
-                GUILayout.Label("KAYIT ARAÇLARI", ProfessionalGUI.Section);
-                _logConverter.OnGUI();
-                GUILayout.EndArea();
+                if (GUILayout.Button(showLogTools ? "Kayıt araçlarını gizle" : "Kayıt araçları", LaunchMenuGUI.Button)) showLogTools = !showLogTools;
+                if (showLogTools) _logConverter?.OnGUI();
+                LaunchMenuGUI.End();
             }
             else
             {
@@ -165,8 +240,8 @@ public class NetworkingManager : MonoBehaviour
         {
             Instance = null;
         }
-        _logger.EndLog();
-        _fixedLogger.EndLog();
+        _logger?.EndLog();
+        _fixedLogger?.EndLog();
     }
 
     internal void StartRecording()

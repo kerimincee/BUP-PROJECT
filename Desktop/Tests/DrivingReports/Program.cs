@@ -1,0 +1,40 @@
+using System.Text.Json;
+using Bup.Analytics.Core;
+
+var reaction=new HazardReactionMeasurement();
+reaction.Reset(false); Check(reaction.Status=="not_required" && reaction.Seconds<0,"Non-hazard event assigned reaction time");
+reaction.Reset(true); Check(reaction.Status=="not_triggered","Untriggered hazard lost");
+reaction.Begin(10,40,0);reaction.Observe(11,40,0,0,false);Check(reaction.Status=="no_response" && reaction.Seconds<0,"No response fabricated");
+reaction.Observe(11.5f,20,0,10,true);Check(reaction.Status=="no_response","Collision slowing treated as driver response");
+reaction.Observe(12,20,0.5f,10,true);Check(reaction.Status=="measured" && reaction.Seconds==2,"Real brake input not measured");
+reaction.Reset(true);reaction.Begin(10,40,0.5f);Check(reaction.Status=="anticipated" && reaction.Seconds==0,"Already braking response not distinguished");
+reaction.Reset(true);reaction.Begin(10,0,0);Check(reaction.Status=="anticipated","Prior standstill not distinguished");
+reaction.Reset(true);reaction.Begin(10,40,0);reaction.Observe(10.75f,36,0,0,false);Check(reaction.Status=="measured" && reaction.Seconds==0.75f,"Speed reduction response not measured");
+
+Check(DrivingReport.Reaction(new ObservationEvent { scenario_id=1,reaction_s=-1 }).StartsWith("Uygulanmaz"),"Legacy speed-only event was reported unmeasured");
+Check(DrivingReport.Reaction(new ObservationEvent { scenario_id=3,reaction_s=-1 }).StartsWith("Eski kayıtta"),"Legacy missing reaction misclassified as no response");
+Check(DrivingReport.Reaction(new ObservationEvent { measurement_version=2,reaction_status="no_response",reaction_s=-1 }).Contains("tepkisi yok"),"No response hidden as missing measurement");
+Check(DrivingReport.Reaction(new ObservationEvent { measurement_version=2,reaction_status="anticipated",reaction_s=0 }).StartsWith("Önceden"),"Anticipation not distinguished");
+Check(DrivingReport.Reaction(new ObservationEvent { measurement_version=2,reaction_status="not_triggered",reaction_s=-1 }).Contains("tetiklenmedi"),"Untriggered hazard falsely scored");
+Check(DrivingReport.Reaction(new ObservationEvent { measurement_version=2,reaction_status="measured",reaction_s=1.66f }).EndsWith(" s"),"Measured time lost");
+Check(DrivingReport.Brake(new ObservationEvent { measurement_version=2,brake_status="already_braking_at_entry" }).Contains("bilinmiyor"),"Pre-existing brake fabricated as exact distance");
+var historical=new ObservationSession();
+historical.actions.Add(new ObservationAction {kind="pedestrian_released",detail="scenario_3",time_s=1});
+historical.samples.Add(new ObservationSample {scenario_id=3,time_s=0.95f,brake=0,speed_kmh=30});
+historical.samples.Add(new ObservationSample {scenario_id=3,time_s=1.1f,brake=0,speed_kmh=30});
+historical.samples.Add(new ObservationSample {scenario_id=3,time_s=1.5f,brake=0,speed_kmh=30});
+historical.samples.Add(new ObservationSample {scenario_id=3,time_s=2,brake=0.8f,speed_kmh=25});
+Check(DrivingReport.Reaction(new ObservationEvent {scenario_id=3,time_s=5,reaction_s=-1},historical).StartsWith("≈"),"Legacy brake evidence was not recovered or was represented as exact");
+var session=new ObservationSession { session_id=Guid.NewGuid().ToString(),participant_code="REPORT_TEST",started_utc=DateTime.UtcNow.ToString("O"),status="completed",measurement_version=2,speed_limit_kmh=50,distance_measurement_basis="collider_geometry" };
+session.assessments.Add(new ObservationAssessment { kind="signal_pass",outcome="correct",location="Test, junction",detail="Green pass",time_s=1,speed_kmh=20,first_brake_distance_m=38,stop_distance_m=18 });
+var restored=JsonSerializer.Deserialize<ObservationSession>(JsonSerializer.Serialize(session,ObservationFiles.Json),ObservationFiles.Json)!;
+ObservationFiles.Validate(restored);
+Check(restored.assessments.Single().first_brake_distance_m==38,"Detailed metrics lost through shared JSON contract");
+var old=JsonSerializer.Deserialize<ObservationSession>("{\"schema_version\":1,\"events\":[]}",ObservationFiles.Json)!;
+Check(old.measurement_version==0 && old.assessments.Count==0,"Legacy record falsely claimed new sensors");
+string csv=Path.Combine(Path.GetTempPath(),"BupAssessment_"+Guid.NewGuid().ToString("N")+".csv");
+DrivingAnalysis.ExportAssessmentsCsv(restored,csv);
+Check(File.ReadAllText(csv).Contains("\"Test, junction\""),"CSV did not quote commas in locations");
+File.Delete(csv);
+Console.WriteLine("PASS: legacy vs new reaction semantics, anticipation/no-response/untriggered distinctions, brake ambiguity, optional-field JSON compatibility, metric persistence and CSV escaping.");
+static void Check(bool value,string message){if(!value)throw new Exception(message);}

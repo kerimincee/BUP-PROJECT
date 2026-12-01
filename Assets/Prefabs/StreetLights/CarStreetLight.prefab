@@ -47,6 +47,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9e14ccfb50bb2f7449891c5289f4982c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  approachLocalDirection: {x: 1, y: 0, z: 0}
+  stopLineOffset: 6
   redMaterial: {fileID: 2100000, guid: 4ce5fa59bb115f141841dfae6c7da68b, type: 2}
   greenMaterial: {fileID: 2100000, guid: 462405d603e26ab4caed1602b054470b, type: 2}
   yellowMaterial: {fileID: 2100000, guid: e338cd8a1a20b244a86efb47aa59be4a, type: 2}

@@ -1,0 +1,11 @@
+{
+  "name": "bup-queue-database-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node passwordless_queue.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.11"
+  }
+}

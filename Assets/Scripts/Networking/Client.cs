@@ -186,32 +186,42 @@ public class Client : NetworkSystem
     }
 
     string _ip = "192.168.1.11";
+    Vector2 launchScroll;
     //displays client GUI
     public override void OnGUI(bool RunTrialSequenceAutomatically)
     {
-        GUILayout.Label($"Client mode: {_currentState}");
+        bool showLaunchMenu = _currentState != NetState.InGame;
+        if (showLaunchMenu)
+            LaunchMenuGUI.Begin(_currentState == NetState.Lobby ? "Oturuma katıldın" : "Birlikte yola çıkalım",
+                _currentState == NetState.Lobby ? "Kontrol modunu seç. Oturum yöneticisi sürüşü başlatacak." : "Oturumu oluşturan bilgisayarın IP adresini gir.",
+                2, ref launchScroll);
         switch (_currentState)
         {
             case NetState.Disconnected:
             {
                 if (!_client.ConnectionEstablished)
                 {
-                    _ip = GUILayout.TextField(_ip);
+                    GUILayout.Label("SUNUCU ADRESİ", ProfessionalGUI.Section);
+                    _ip = GUILayout.TextField(_ip, LaunchMenuGUI.TextField);
                     IPAddress addr;
-                    if (IPAddress.TryParse(_ip, out addr))
+                    bool validAddress = IPAddress.TryParse(_ip, out addr);
+                    bool wasEnabled = GUI.enabled;
+                    GUI.enabled = wasEnabled && validAddress;
+                    if (GUILayout.Button("Oturuma bağlan", LaunchMenuGUI.PrimaryButton))
                     {
-                        if (GUILayout.Button("Connect"))
-                        {
-                            _client.Connect(_ip);
-                            _currentState = NetState.Client_Connecting;
-                        }
+                        _client.Connect(_ip);
+                        _currentState = NetState.Client_Connecting;
                     }
+                    GUI.enabled = wasEnabled;
+                    if (!validAddress) GUILayout.Label("Geçerli bir IP adresi gir. Örnek: 192.168.1.11", ProfessionalGUI.Muted);
                 }
                 break;
             }
             case NetState.Client_Connecting:
             {
-                if (GUILayout.Button("Cancel"))
+                GUILayout.Label("BAĞLANTI KURULUYOR", ProfessionalGUI.Section);
+                GUILayout.Label("Sunucudan yanıt bekleniyor…", ProfessionalGUI.Label);
+                if (GUILayout.Button("Bağlantıyı iptal et", LaunchMenuGUI.Button))
                 {
                     _client.Disconnect();
                     _currentState = NetState.Disconnected;
@@ -220,7 +230,7 @@ public class Client : NetworkSystem
             }
             case NetState.Lobby:
             {
-                GUILayout.Label("Lobby");
+                GUILayout.Label("KONTROL MODU", ProfessionalGUI.Section);
                 _playerSys.SelectModeGUI();
                 break;
             }
@@ -231,5 +241,6 @@ public class Client : NetworkSystem
                 break;
             }
         }
+        if (showLaunchMenu) LaunchMenuGUI.End();
     }
 }

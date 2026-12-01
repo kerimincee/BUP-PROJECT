@@ -15,12 +15,14 @@ public class CameraCounter : MonoBehaviour {
     [Tooltip("Key used to recenter the VR headset. Kept separate from R, which selects reverse gear.")]
     public KeyCode recenterKey = KeyCode.C;
 
-    // Use this for initialization
-    void Start () {
-        if (transform.childCount > 0)
-        {
-            childCamera = transform.GetChild(0);
-        }
+    void OnEnable () {
+        var camera = GetComponentInChildren<Camera>(true);
+        childCamera = camera != null ? camera.transform : null;
+        Application.onBeforeRender += ApplyHeadsetPose;
+    }
+
+    void OnDisable () {
+        Application.onBeforeRender -= ApplyHeadsetPose;
     }
 
     private void Update()
@@ -47,8 +49,12 @@ public class CameraCounter : MonoBehaviour {
 
     // Apply the HMD pose explicitly. The old Unity VR integration updated Camera
     // transforms implicitly, but that is not reliable with the current XR loaders.
-    // CameraCounter is enabled only for VR/Suite modes by PlayerAvatar.
+    // Update again immediately before rendering to use the latest headset pose.
     void LateUpdate () {
+        ApplyHeadsetPose();
+    }
+
+    void ApplyHeadsetPose () {
         if (childCamera == null)
         {
             return;
