@@ -159,6 +159,17 @@ public class PlayerAvatar : MonoBehaviour
 
             SetupModeElements(modeElements);
 
+            // XR can start automatically even when the session uses keyboard
+            // driving controls. Head tracking must still follow the active HMD.
+            if (UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                foreach (var headTracker in GetComponentsInChildren<CameraCounter>(true))
+                {
+                    headTracker.trackHeadset = true;
+                    headTracker.enabled = true;
+                }
+            }
+
             switch (controlMode)
             {
                 case PlayerSystem.ControlMode.Driver:

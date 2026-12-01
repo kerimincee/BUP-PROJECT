@@ -7,6 +7,14 @@ public class CarTrafficLight : MonoBehaviour
 {
     public LightState State;
 
+    // CarStreetLight's lamp housing extends along local -X; its visible face is +X.
+    // Do not infer the controlled approach from Transform.forward (+Z).
+    [SerializeField] Vector3 approachLocalDirection = Vector3.right;
+    // The lamp sits beside the crossing. Keep the stop plane on the approach side.
+    [SerializeField, Min(0f)] float stopLineOffset = 6f;
+    public Vector3 ApproachDirection => transform.TransformDirection(approachLocalDirection).normalized;
+    public Vector3 StopLinePosition => transform.position + ApproachDirection * stopLineOffset;
+
     [SerializeField]
     protected Material redMaterial;
     [SerializeField]

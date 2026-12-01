@@ -43,6 +43,7 @@ public class TrafficLightsSystem : MonoBehaviour
         for (int i = 0; i < LightManagers.Length; i++)
         {
             var manager = LightManagers[i];
+            if (manager == null || !manager.isActiveAndEnabled) continue;
             manager.UpdateHost(_initiallyTriggeredEventsBuffer, _triggeredEventsBuffer);
             foreach (var trigger in _initiallyTriggeredEventsBuffer)
             {

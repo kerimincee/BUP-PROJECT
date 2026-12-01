@@ -1,4 +1,4 @@
-﻿/*
+/*
  * This code is part of Arcade Car Physics for Unity by Saarg (2018)
  * 
  * This is distributed under the MIT Licence (see LICENSE.md for details)
@@ -181,6 +181,7 @@ namespace VehicleBehaviour {
         public bool boosting = false;
 
         public float breaking;
+        float appliedBrake;
         // Use this to jump when IsPlayer is set to false
         public bool jumping = false;
 
@@ -195,7 +196,11 @@ namespace VehicleBehaviour {
         WheelCollider[] wheels;
 
         // Init rigidbody, center of mass, wheels and more
+        G29SteeringProfile g29Profile;
         void Start() {
+            G29ButtonBindings.Ensure();
+            g29Profile = GetComponent<G29SteeringProfile>();
+            if (g29Profile == null) g29Profile = gameObject.AddComponent<G29SteeringProfile>();
 #if MULTIOSCONTROLS
             Debug.Log("[ACP] Using MultiOSControls");
 #endif
@@ -224,6 +229,46 @@ namespace VehicleBehaviour {
         }
 
         bool reverse = false;
+        BlinkerState trackedSignal;
+        float signalHeading;
+        bool signalTurnStarted;
+        AudioSource hornSource;
+        AudioClip hornClip;
+
+        void PlayHorn()
+        {
+            if (hornSource == null)
+            {
+                hornSource = gameObject.AddComponent<AudioSource>();
+                hornClip = CityAmbientTraffic.CreateHornClip();
+                hornSource.clip = hornClip;
+                hornSource.playOnAwake = false;
+            }
+            if (!hornSource.isPlaying) hornSource.Play();
+        }
+
+        void OnDestroy()
+        {
+            if (hornClip != null) Destroy(hornClip);
+        }
+
+        void UpdateSignalCancel()
+        {
+            if (blinkers == null) return;
+            var signal = blinkers.State;
+            float heading = transform.eulerAngles.y;
+            if (signal != trackedSignal)
+            {
+                trackedSignal = signal;
+                signalHeading = heading;
+                signalTurnStarted = false;
+            }
+            if (signal == BlinkerState.None) return;
+            float direction = signal == BlinkerState.Right ? 1f : -1f;
+            float turn = Mathf.DeltaAngle(signalHeading, heading) * direction;
+            if (Mathf.Abs(speed) >= 3f && steering * direction > 2f) signalTurnStarted = true;
+            if (signalTurnStarted && turn >= 25f && Mathf.Abs(steering) < 2f) blinkers.Stop();
+        }
 
         // Visual feedbacks and boost regen
         void Update()
@@ -243,15 +288,18 @@ namespace VehicleBehaviour {
             // Get all the inputs!
             if (isPlayer)
             {
-                if (Input.GetButtonDown("forward"))
+                if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.Forward))
                 {
                     reverse = false;
-                } else if (Input.GetButtonDown("reverse"))
+                } else if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.Reverse))
                 {
                     reverse = true;
                 }
 
-                if (Input.GetButtonDown("blinker_left"))
+                if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.Horn)) PlayHorn();
+                if (blinkers == null) return;
+
+                if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.LeftSignal))
                 {
                     if (blinkers.State != BlinkerState.Left)
                     {
@@ -262,7 +310,7 @@ namespace VehicleBehaviour {
                         blinkers.Stop();
                     }
                 }
-                else if (Input.GetButtonDown("blinker_right"))
+                else if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.RightSignal))
                 {
                     if (blinkers.State != BlinkerState.Right)
                     {
@@ -273,10 +321,11 @@ namespace VehicleBehaviour {
                         blinkers.Stop();
                     }
                 }
-                else if (Input.GetButtonDown("blinker_clear"))
+                else if (G29ButtonBindings.Pressed(G29ButtonBindings.Action.ClearSignals))
                 {
                     blinkers.Stop();
                 }
+                UpdateSignalCancel();
             }
         }
 
@@ -288,20 +337,29 @@ namespace VehicleBehaviour {
             // Mesure current speed
             speed = transform.InverseTransformDirection(_rb.velocity).z * 3.6f;
 
+            float g29Input = 0f, g29Visual = 0f;
+            bool g29Active = isPlayer && g29Profile != null && g29Profile.TryRead(out g29Input, out g29Visual);
             // Get all the inputs!
             if (isPlayer) {
                 // Accelerate & brake
-                if (throttleInput != "" && throttleInput != null)
+                float accelerator = string.IsNullOrEmpty(throttleInput) ? 0f : Mathf.Clamp01(GetInput(throttleInput));
+                breaking = string.IsNullOrEmpty(brakeInput) ? 0f : Mathf.Clamp01(GetInput(brakeInput));
+                if (throttleInput == "Throttle" && brakeInput == "Break" && g29Profile != null &&
+                    g29Profile.TryReadPedals(out float pedalAccelerator, out float pedalBrake))
                 {
-                    throttle = GetInput(throttleInput) * (reverse?-1f:1);
+                    accelerator = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : pedalAccelerator;
+                    breaking = Input.GetKey(KeyCode.Space) ? 1f : pedalBrake;
                 }
-                breaking = Mathf.Clamp01(GetInput(brakeInput));
-                playerAvatar.SetBreakLights(breaking > 0);
+                if (throttleInput == "Throttle" && (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)))
+                    breaking = 1f;
+                throttle = accelerator * (reverse ? -1f : 1f);
+                playerAvatar?.SetBreakLights(breaking > 0f || handbrake);
                 // Turn
-                steering = turnInputCurve.Evaluate(GetInput(turnInput)) * steerAngle;
+                steering = g29Active ? g29Input * steerAngle : turnInputCurve.Evaluate(GetInput(turnInput)) * steerAngle;
             }
 
-            steeringWheelAngle = Mathf.Lerp(steeringWheelAngle, steering * steeringWheelMul, steerSpeed);
+            float response = g29Active ? 1f - Mathf.Exp(-Time.fixedDeltaTime / 0.06f) : steerSpeed;
+            steeringWheelAngle = Mathf.Lerp(steeringWheelAngle, g29Active ? g29Visual : steering * steeringWheelMul, response);
             if (steeringWheel != null) {
                 steeringWheel.localRotation = Quaternion.AngleAxis(steeringWheelAngle, Vector3.forward);
             }
@@ -309,7 +367,7 @@ namespace VehicleBehaviour {
             // Direction
             foreach (WheelCollider wheel in turnWheel)
             {
-                wheel.steerAngle = Mathf.Lerp(wheel.steerAngle, steering, steerSpeed);
+                wheel.steerAngle = Mathf.Lerp(wheel.steerAngle, steering, response);
             }
 
             foreach (WheelCollider wheel in wheels)
@@ -317,8 +375,20 @@ namespace VehicleBehaviour {
                 wheel.brakeTorque = 0;
             }
 
-            // Handbrake
-            if (Mathf.Abs(speed) < 2 && GetInput(throttleInput) < 0.1f)
+            if (isPlayer)
+            {
+                float torque = throttle * motorTorque.Evaluate(Mathf.Abs(speed)) * diffGearing / Mathf.Max(1, driveWheel.Length);
+                // Give light pedal presses more travel before reaching strong braking.
+                // Release immediately so a lifted pedal does not drag on the car.
+                float requestedBrake = breaking * (0.35f + 0.65f * breaking);
+                appliedBrake = requestedBrake <= appliedBrake ? requestedBrake :
+                    Mathf.MoveTowards(appliedBrake, requestedBrake, 7f * Time.fixedDeltaTime);
+                foreach (WheelCollider wheel in driveWheel)
+                    wheel.motorTorque = handbrake || breaking > 0.02f ? 0f : torque;
+                foreach (WheelCollider wheel in wheels)
+                    wheel.brakeTorque = (handbrake ? 1f : appliedBrake * 0.8f) * brakeForce;
+            }
+            else if (Mathf.Abs(speed) < 2 && GetInput(throttleInput) < 0.1f)
             {
                 foreach (WheelCollider wheel in wheels)
                 {
