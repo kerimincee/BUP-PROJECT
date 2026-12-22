@@ -30,7 +30,7 @@ public sealed class QueueRow
     public string State => status switch { "bekliyor" => "Bekliyor", "oynaniyor" => "Oynanıyor", "tamamlandi" => "Tamamlandı", "kesildi" => "Yarıda kesildi", _ => status };
     public string StateColor => status switch { "bekliyor" => "#FFF0CC", "oynaniyor" => "#DBEAFE", "tamamlandi" => "#D1FAE5", _ => "#FEE2E2" };
     public string StateInk => status switch { "bekliyor" => "#8A5800", "oynaniyor" => "#1D4ED8", "tamamlandi" => "#047857", _ => "#B91C1C" };
-    public string Traffic => configuration.IsPedestrian ? "4 karşılaşma · Tek güzergâh" : $"{configuration.same_direction_cars} aynı / {configuration.oncoming_cars} karşı";
+    public string Traffic => configuration.IsPedestrian ? "5 karşılaşma · Tek güzergâh" : $"{configuration.same_direction_cars} aynı / {configuration.oncoming_cars} karşı";
     public string Speeds => $"{configuration.traffic_speed_kmh:0} / {configuration.speed_limit_kmh:0} km/sa";
 }
 public sealed class QueueStore : IDisposable

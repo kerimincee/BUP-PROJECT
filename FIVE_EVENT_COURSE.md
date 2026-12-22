@@ -3,13 +3,13 @@
 ## Başlatma
 
 Unity 2022.3.5f1 → `Assets/_Scenes/StartScene.unity` → Play → Sunucu Olarak Başlat.
-`Güvenli Sürüş - 5 Olaylık Bölüm` deneyini, yerel katılımcı için Driver rolünü ve Flat
+`Güvenli Sürüş - 6 Olaylık Bölüm` deneyini, yerel katılımcı için Driver rolünü ve Flat
 modunu seçip deneyi hazırlayın ve simülasyonu başlatın. Eski bir deneme açıksa önce
 Play Mode'u durdurup yeniden başlatın. Bölüm tek yerel sürücü içindir.
 
 ## Rota ve olaylar
 
-Yaklaşık **715 metrelik**, saat yönünde ilerleyen mahalle turudur. Üst caddeden başlar;
+Yaklaşık **820 metrelik**, saat yönünde ilerleyen mahalle turudur. Üst caddeden başlar;
 üst sağ viraj, doğu caddesi, alt sağ kavşak, alt cadde, alt sol taraftaki geniş sağ viraj
 ve batı caddesi üzerinden varış alanına ulaşır. Virajlar mevcut yolun sağ şeridine
 uygun yaylarla tanımlıdır; binaların/kaldırımların içinden geçen köşegenler kullanılmaz.
@@ -17,16 +17,14 @@ Yeni yol, zemin veya ayrı bir dünya oluşturulmaz.
 
 | Sıra | Kaynak senaryo | Başlangıçtan yol mesafesi | Yer ve davranış |
 | --- | --- | --- | --- |
-| 1 | 1 — Koşullara uygun hız | 65 m | Üst caddede 50 levhası ve mevcut asfalt üzerine geçit boyası; kaldırımda bekleyen yaya karşısında yaklaşma hızı |
+| 1 | 1 — Koşullara uygun hız | 65 m | Üst caddede 50 levhası ve mevcut asfalt üzerine geçit boyası; geçide yaklaşma hızı |
 | 2 | 3 — Yayaya yol verme | 248 m | Virajdan yaklaşık 63 metre sonraki doğu merkez geçidinde kontrollü yürüyüş |
 | 3 | 5 — Telefon/dikkat | 400 m | Alt caddenin doğu kesiminde bildirim; en az 1,2 saniye sonra uygun yaklaşmada yaya geçişi |
 | 4 | 7 — Görüş kısıtlaması | 493 m | Alt caddenin batı kesiminde yol kenarına park etmiş gerçek araç modelinin önünden çıkan yaya |
 | 5 | 9 — Çocuk yaya | 687 m | Batı caddesinde iki park etmiş araç arasından çıkan küçük yaya |
+| 6 | 6 — Gece ve buzlanmada güvenli sürüş | 732 m | Batı caddesinin devamında düşük görüşte yaya geçişi |
 
-Olaylar arasında en az **93 metre** bulunur. Her olayın kendi yaya karakteri vardır.
-Tamamlanan olaydaki yaya görünmez yapılmaz veya sonraki yere ışınlanmaz; kendi
-geçişini tamamlar. Sonraki olay için ayrıca 4 saniyelik geri bildirim ve en az 25 metre
-ilerleme koşulu vardır. Aktif yaklaşma bölgesi 65 metredir.
+Altıncı olayda gece, kar ve 26 m sis görüş ayarı ve yol üzerinde kar örtüsü uygulanır. Yaya geçişi, sürücü geçide yaklaşık 20 m yaklaştığında başlar. Kış etabına giriş hızı, yaklaşma hızı, ilk fren, duruş ve tehlikeye tepki kaydedilir. Lastik tutuşu düşürülür ve oturum bitiminde geri yüklenir. Bu değer bir simülasyon ayarıdır; gerçek buzlu yol fren mesafesini kalibre etmez. Diğer olaylar arasındaki geri bildirim ve ilerleme koşulları kış etabına geçişte bekletme oluşturmaz.
 
 Her yaya olayı `yaklaşma → tehlike → değerlendirme → sonraki kesim` akışıyla çalışır.
 Yayanın hareketi yalnızca sürücü ilgili cadde üzerinde ve doğru yönde yaklaşırken

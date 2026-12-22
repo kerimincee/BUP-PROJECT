@@ -27,6 +27,7 @@ public sealed class CityDrivingRoute
     public float Length => Distances[Distances.Count - 1];
     public Vector3 Finish => Points[Points.Count - 1];
     public Vector3 FinishForward => (Points[Points.Count - 1] - Points[Points.Count - 2]).normalized;
+    public const int WinterScenarioId = 6;
     public const float FinishHalfWidth = 2.25f;
 
     // Swept front-bumper crossing avoids missing the line between frames at speed.
@@ -57,7 +58,12 @@ public sealed class CityDrivingRoute
         plan.Add(roads, -69.17f, -95.83512f + LaneOffset);
         plan.Arc(roads, -69.17f, -44.83512f, 51f - LaneOffset, -90f, -180f, "➡", "Sağ virajı takip edin");
         plan.Add(roads, -120.17f + LaneOffset, 48f);
-        plan.Add(roads, -120.17f + LaneOffset, 56f);
+        // The north-west road bends into the starting avenue. Finish about 60m past
+        // the old marker, on the straight after the bend.
+        const float westBendX = -69.1f, westBendZ = 73.9f, westRadius = 51.07f - LaneOffset;
+        plan.Add(roads, westBendX - westRadius, westBendZ);
+        plan.Arc(roads, westBendX, westBendZ, westRadius, 180f, 90f, "➡", "Sağ virajı takip edin");
+        plan.Add(roads, -58.6f, 124.97f - LaneOffset);
 
         plan.AddEvent(roads, 1, "Koşullara uygun hız", "Üst mahalle caddesi", 25f, 124.9f,
             Vector3.right, 0f, 35f, 0f, true, false, false);
@@ -69,6 +75,8 @@ public sealed class CityDrivingRoute
             Vector3.left, 1.4f, 30f, 3.8f, false, true, false);
         plan.AddEvent(roads, 9, "Araçlar arasından çıkan çocuk", "Batı konut caddesi", -120.1f, 30f,
             Vector3.forward, 2.8f, 25f, 3.2f, false, true, true);
+        plan.AddEvent(roads, WinterScenarioId, "Gece ve buzlanmada güvenli sürüş", "Batı caddesi · kış etabı",
+            -120.17f, 75f, Vector3.forward, 1.35f, 25f, 4f, true, false, false);
         return plan;
     }
 

@@ -4,12 +4,13 @@ Masaüstünde **Simülasyon türü → Sürücü / Yaya** seçilir. Yaya seçili
 
 ## Yaya güzergâhı
 
-Mevcut `MainScene` şehrinin kuzey caddesinde dört karşılaşma, kaldırımlarla birbirine bağlanır. Oyuncu birinci şahıs olarak yürür; sürücü deneyi ve sürücü aracı oluşturulmaz.
+Mevcut `MainScene` şehrinin kuzey caddesinde beş karşılaşma, kaldırımlarla birbirine bağlanır. Oyuncu birinci şahıs olarak yürür; sürücü deneyi ve sürücü aracı oluşturulmaz.
 
 1. **Yaya ışığı:** Karşı kaldırımda kırmızı/yeşil yaya ışığı bulunur. Kırmızı süre yaklaşınca başlar. Yola ilk girişteki renk kaydedilir; sonradan yeşile dönmesi kırmızı girişini değiştirmez.
 2. **Telefon:** Yaklaşınca sesli mesaj bildirimi gelir. Telefonu açmak isteğe bağlıdır. Geçiş sırasında telefonun açık olduğu süre kaydedilir; kaldırımda kullanıp yola girmeden kapatmak geçiş ihlali sayılmaz.
 3. **Kamyon:** Kapalı kasalı sabit araç yaklaşan trafiği örter. Daha ilerideki geçiş hattı, kamyonun tanımlı ön kör nokta bölgesini dolaşmaya izin verir. Bu bölgeden kestirme geçiş ayrı hata olarak kaydedilir. Görüşün açıldığı noktada en az 0,5 saniye durma ve her yöne en az 0,25 saniye kamera çevirme ölçülür. Yaklaşan araçla çatışma şeridinde 3 saniyeden kısa süre aralığı risk sayılır.
 4. **Hızlı araç:** Katılımcı yaklaşınca belirlenen hızdaki araç harekete geçer. Araç geçmeden yola/çatışma şeridine girme ve aracı bekleme ölçülür. Temas, katılımcı ve aracın gövdelerinin örtüşmesiyle; düşük kare hızında da süpürülen araç alanıyla kaydedilir.
+5. **Gece ve karda güvenli geçiş:** Düşük görüşte farları açık araç yaklaşır. Aracın görünür olduğu an, araca doğru ilk kamera yönelimine kadar geçen süre, kaldırımda bekleme ve giriş anındaki zaman aralığı kaydedilir. Kamera yönelimi göz takibi değildir.
 
 Olaylar konuma göre tetiklenir. Tamamlanan geçişten sonra sıradaki karşılaşma açılır. Son geçişten sonra varış işaretine yürünür; sonuç kaydedilir ve oyun beklemeye döner. **Esc** yarıda keser. Tamamlanmayan karşılaşma olumlu olarak puanlanmaz. 15 metreyi aşan rota uzaklığı veya 15 dakikalık süre aşımı oturumu keser.
 
@@ -23,7 +24,7 @@ Olaylar konuma göre tetiklenir. Tamamlanan geçişten sonra sıradaki karşıla
 
 ## Rapor ve ölçüm sınırları
 
-Yaya raporu sürücü raporundan ayrıdır. Dört karşılaşma için sonuç, bekleme, giriş ışığı, geçişte telefon süresi, görüş kontrolü, kör nokta bölgesine giriş, araç mesafesi/varış süresi, en küçük gövde aralığı, aracı bekleme ve temas gösterilir. Sonuçlar ile yürüyüş örnekleri ayrı CSV olarak dışa aktarılır.
+Yaya raporu sürücü raporundan ayrıdır. Beş karşılaşma için sonuç, bekleme, giriş ışığı, geçişte telefon süresi, görüş kontrolü, kör nokta bölgesine giriş, araç mesafesi/varış süresi, en küçük gövde aralığı, aracı bekleme ve temas gösterilir. Sonuçlar ile yürüyüş örnekleri ayrı CSV olarak dışa aktarılır.
 
 Sol/sağ kontrol **kamera yönüdür**; göz bakışı veya tehlikenin fark edildiği ölçülmez. Telefon yalnızca oyun içindeki telefondur. Kamyonun ön bölgesi bu yerleşime özel geometrik bir modeldir; gerçek araçların bütün kör noktalarını temsil etmez. Süre/mesafe eşikleri uygulamanın değerlendirme kurallarıdır. Araç geçtiyse giriş anındaki varış süresi uygulanmaz olarak gösterilir. Araç hızı sabit ve rotası önceden tanımlıdır.
 

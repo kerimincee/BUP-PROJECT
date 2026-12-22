@@ -28,7 +28,7 @@ public sealed class CityAmbientTraffic : MonoBehaviour
     readonly RaycastHit[] sensorHits = new RaycastHit[128];
     readonly List<SignalStop> signals = new List<SignalStop>();
     float nextSignalRefresh;
-    const float ExitDistance = 14f;
+    const float ExitDistance = 18f;
     AudioClip hornClip;
     static float nextHornRealtime;
     public System.Action<string> HornPlayed;
@@ -113,9 +113,7 @@ public sealed class CityAmbientTraffic : MonoBehaviour
             }
             if (car.Distance >= route.Length + ExitDistance)
             {
-                car.Body.gameObject.SetActive(false);
-                car.Distance = car.Speed = 0f;
-                car.Behaviour.Reset();
+                Recycle(car);
                 continue;
             }
             Vector3 direction, ahead;
@@ -132,7 +130,17 @@ public sealed class CityAmbientTraffic : MonoBehaviour
             float travel = Mathf.Min(car.Speed * Time.fixedDeltaTime, Mathf.Max(0f, gap - 1.5f));
             // Even a last-instant red must not step the car over the stop plane.
             travel = Mathf.Min(travel, Mathf.Max(0f, signalGap));
-            if (travel <= 0f) car.Speed = 0f;
+            if (travel <= 0f)
+            {
+                car.Speed = 0f;
+                // A light or an obstacle outside the course must not queue cars back
+                // onto the finish. Recycle only once the rear bumper has cleared it.
+                if (car.Distance > route.Length + car.HalfSize.z + 2f)
+                {
+                    Recycle(car);
+                    continue;
+                }
+            }
             car.Distance = Mathf.Min(route.Length + ExitDistance, car.Distance + travel);
             Vector3 position = route.Sample(car.Distance, out direction);
             // Keep driving past the participant's finish plane before recycling.
@@ -140,6 +148,13 @@ public sealed class CityAmbientTraffic : MonoBehaviour
             car.Body.MovePosition(position);
             car.Body.MoveRotation(Quaternion.LookRotation(direction));
         }
+    }
+
+    void Recycle(Car car)
+    {
+        car.Body.gameObject.SetActive(false);
+        car.Distance = car.Speed = 0f;
+        car.Behaviour.Reset();
     }
 
     void UpdateDriverBehaviour(Car car)

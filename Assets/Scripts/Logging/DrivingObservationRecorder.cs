@@ -18,7 +18,7 @@ public sealed class DrivingObservationRecorder
     public string FilePath => closed ? readyPath : workingPath;
     public bool Closed => closed;
 
-    public DrivingObservationRecorder(string participantCode, float speedLimit, string scenarioCode = "five_event_city_v1")
+    public DrivingObservationRecorder(string participantCode, float speedLimit, string scenarioCode = "five_event_city_v1", int plannedEncounters = 0)
     {
         start = Time.time;
         session = new ObservationSession
@@ -26,7 +26,7 @@ public sealed class DrivingObservationRecorder
             measurement_version = 2, scenario_code = scenarioCode,
             session_id = Guid.NewGuid().ToString(), started_utc = DateTime.UtcNow.ToString("O"),
             participant_code = string.IsNullOrWhiteSpace(participantCode) ? "P-" + Guid.NewGuid().ToString("N").Substring(0, 8) : participantCode.Trim(),
-            speed_limit_kmh = speedLimit
+            speed_limit_kmh = speedLimit, planned_encounters = plannedEncounters
         };
         if (RemoteDrivingSession.Request != null)
         {

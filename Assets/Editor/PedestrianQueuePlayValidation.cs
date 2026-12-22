@@ -72,11 +72,11 @@ public static class PedestrianQueuePlayValidation
             if (entries[0].result != null && entries[1].result != null && finishCalls >= 3 && RemoteDrivingSession.Request == null)
             {
                 var result = entries[0].result;
-                if (result.status != "completed" || result.events.Count != 4) throw new Exception("Full pedestrian route did not finish with four encounters.");
-                if (!result.events[0].passed || result.events[1].passed || !result.events[2].passed || !result.events[3].passed)
+                if (result.status != "completed" || result.events.Count != PedestrianRouteScenario.CrossingCount) throw new Exception("Full pedestrian route did not finish with five encounters.");
+                if (!result.events[0].passed || result.events[1].passed || !result.events[2].passed || !result.events[3].passed || !result.events[4].passed)
                     throw new Exception("Unexpected pedestrian outcomes: " + string.Join(" | ", result.events.ConvertAll(e => e.scenario_id + ": " + e.reason)));
                 if (entries[1].result.status != "interrupted") throw new Exception("Interrupted pedestrian was marked completed.");
-                Finish("PASS: real city scene, walking CharacterController, four sequential encounters, green wait, phone use during crossing, truck visibility stop and both camera directions, waiting for fast vehicle, separate interruption, two queue sessions, durable outbox and upload retry after lost acknowledgement. Mock HTTP only.", 0);
+                Finish("PASS: real city scene, walking CharacterController, five sequential encounters, green wait, phone use during crossing, truck visibility stop and both camera directions, waiting for fast vehicle, separate interruption, two queue sessions, durable outbox and upload retry after lost acknowledgement. Mock HTTP only.", 0);
                 return;
             }
             var request = RemoteDrivingSession.Request;
@@ -98,8 +98,8 @@ public static class PedestrianQueuePlayValidation
             if (stage != previousStage) { previousStage = stage; visibilityAt = -1; scenario.SetPhone(stage == 1); }
             Vector3 goal = scenario.Target;
             bool hold = false;
-            float[] xs = { -30, 0, 34.5f, 60 };
-            if (stage < 4 && scenario.Encounter != null)
+            float[] xs = { -30, 0, 34.5f, 60, PedestrianRouteScenario.WinterCrossingX };
+            if (stage < PedestrianRouteScenario.CrossingCount && scenario.Encounter != null)
             {
                 var near = roads.TransformPoint(new Vector3(xs[stage], 0.12f, stage % 2 == 0 ? 130.55f : 119.25f));
                 if (stage == 0 && !scenario.Green && Horizontal(near - scenario.Player.position).magnitude < 1.2f) hold = true;
@@ -117,7 +117,7 @@ public static class PedestrianQueuePlayValidation
                     var camera = scenario.Player.GetComponentInChildren<Camera>();
                     camera.transform.rotation = roads.rotation * Quaternion.Euler(0, !measured.checked_left ? 270 : 90, 0);
                 }
-                if (stage == 3 && !passed && Horizontal(near - scenario.Player.position).magnitude < 1.2f) hold = true;
+                if ((stage == 3 || stage == PedestrianRouteScenario.WinterStage) && !passed && Horizontal(near - scenario.Player.position).magnitude < 1.2f) hold = true;
                 if (!screenCaptured && stage == 2 && visibilityAt > 0 && scenario.Encounter.Measurement.checked_left && scenario.Encounter.Measurement.checked_right)
                 {
                     ValidateTruck(roads);

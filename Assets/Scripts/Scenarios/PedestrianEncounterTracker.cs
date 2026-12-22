@@ -3,11 +3,14 @@ using System;
 /// <summary>Geometry is supplied by the scene. Scores observable actions, never inferred awareness.</summary>
 public sealed class PedestrianEncounterTracker
 {
+    public const int WinterStage = 4;
+
     public struct Frame
     {
         public float delta_s, time_s, progress_m, lateral_m, speed_mps;
         public bool green, phone, looking_left, looking_right, vehicle_passed, contact, inside_blind_zone;
         public float vehicle_distance_m, vehicle_ttc_s, vehicle_clearance_m;
+        public bool vehicle_visible, looking_at_vehicle;
     }
     public readonly int Stage;
     public readonly PedestrianEncounterMeasurement Measurement = new PedestrianEncounterMeasurement();
@@ -26,6 +29,13 @@ public sealed class PedestrianEncounterTracker
     {
         if (Exited) return;
         float dt = Math.Max(0, frame.delta_s);
+        if (Stage == WinterStage)
+        {
+            if (frame.vehicle_visible && Measurement.vehicle_visible_at_s < 0)
+                Measurement.vehicle_visible_at_s = frame.time_s;
+            if (frame.vehicle_visible && frame.looking_at_vehicle && Measurement.first_vehicle_look_s < 0)
+                Measurement.first_vehicle_look_s = frame.time_s - Measurement.vehicle_visible_at_s;
+        }
         if (!Entered && frame.progress_m < 0 && frame.progress_m >= -4 && Math.Abs(frame.lateral_m) <= 2.25f && frame.speed_mps < 0.15f)
             Measurement.waiting_s += dt;
         // Truck encounter: observations only count at the actual visibility edge, before the live lane.
@@ -48,6 +58,8 @@ public sealed class PedestrianEncounterTracker
             Measurement.vehicle_ttc_s = frame.vehicle_ttc_s;
             phoneAtEntry = frame.phone;
             WaitedForVehicle = frame.vehicle_passed;
+            if (Stage == WinterStage && !frame.vehicle_passed &&
+                frame.vehicle_ttc_s >= 0f && frame.vehicle_ttc_s < 3f) UnsafeGap = true;
         }
         if (!Entered) return;
         Contact |= frame.contact;
@@ -56,8 +68,8 @@ public sealed class PedestrianEncounterTracker
         if (frame.vehicle_clearance_m >= 0 && (Measurement.minimum_vehicle_distance_m < 0 || frame.vehicle_clearance_m < Measurement.minimum_vehicle_distance_m))
             Measurement.minimum_vehicle_distance_m = frame.vehicle_clearance_m;
         // Measure the choice at the traffic conflict lane too; an early road entry can still yield safely.
-        float conflictProgress = Stage == 2 ? 6.45f : 1.95f;
-        if ((Stage == 2 || Stage == 3) && !vehicleCleared && frame.progress_m >= conflictProgress - 1.18f && frame.progress_m <= conflictProgress + 1.18f)
+        float conflictProgress = Stage == 2 || Stage == WinterStage ? 6.45f : 1.95f;
+        if (Stage >= 2 && !vehicleCleared && frame.progress_m >= conflictProgress - 1.18f && frame.progress_m <= conflictProgress + 1.18f)
         {
             UnsafeGap |= !frame.vehicle_passed && frame.vehicle_ttc_s >= 0 && frame.vehicle_ttc_s < 3f;
             WaitedForVehicle = frame.vehicle_passed;
@@ -69,7 +81,7 @@ public sealed class PedestrianEncounterTracker
     public ObservationEvent Result()
     {
         var result = new ObservationEvent { scenario_id = Stage + 1, measurement_version = 2,
-            title = new[] { "Yaya ışığı", "Telefon ve dikkat", "Kamyon ve görüş kontrolü", "Hızlı araç ve geçiş kararı" }[Stage],
+            title = new[] { "Yaya ışığı", "Telefon ve dikkat", "Kamyon ve görüş kontrolü", "Hızlı araç ve geçiş kararı", "Gece ve karda güvenli geçiş" }[Stage],
             pedestrian = Measurement, approach_observed = true, collision = Contact,
             phone_opened = phoneAtEntry || Measurement.phone_crossing_s > 0, reaction_s = -1, reaction_status = "not_required" };
         if (!Exited) result.findings.Add("Karşıya geçiş tamamlanmadı; bu karşılaşma değerlendirilemedi.");
@@ -90,7 +102,9 @@ public sealed class PedestrianEncounterTracker
         if (Stage == 2 && Measurement.stopped_at_visibility_edge && Measurement.checked_left && Measurement.checked_right)
             result.positives.Add("Görüş noktasında durma ve iki yöne kamera çevirme kaydedildi.");
         if (Stage == 2 && Exited && !Measurement.entered_blind_zone) result.positives.Add("Kamyonun tanımlı ön kör nokta bölgesinin dışından geçildi.");
-        if ((Stage == 2 || Stage == 3) && WaitedForVehicle) result.positives.Add("Yaklaşan aracın geçmesi beklendi.");
+        if (Stage >= 2 && WaitedForVehicle) result.positives.Add("Yaklaşan aracın geçmesi beklendi.");
+        if (Stage == WinterStage && Exited && !UnsafeGap && !WaitedForVehicle && !Contact)
+            result.positives.Add("Araçla tehlikeli zaman aralığına girmeden geçildi.");
         result.passed = Exited && result.findings.Count == 0;
         Measurement.outcome = !Exited ? "incomplete" : result.passed ? "correct" : "error";
         result.yielded = WaitedForVehicle;

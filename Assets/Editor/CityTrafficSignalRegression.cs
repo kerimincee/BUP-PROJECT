@@ -101,6 +101,7 @@ public static class CityTrafficSignalRegression
             // intersection's perpendicular red must not appear at the 10 m stop plane.
             Require(crossGap > 30f, "Cross-street red stopped the green lane: " + crossGap);
             CheckOncoming(roads, route, junction, lights, model, driver.transform);
+            CheckFinishExit(route, model, driver.transform);
             var courseAsset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ExperimentDefinitions/FiveEventDrivingCourse.prefab");
             if (courseAsset != null)
             {
@@ -123,6 +124,39 @@ public static class CityTrafficSignalRegression
             Physics.autoSimulation = simulation;
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
+    }
+
+    static void CheckFinishExit(CityDrivingRoute route, GameObject model, Transform driver)
+    {
+        var root = new GameObject("FinishExitRegression");
+        var traffic = root.AddComponent<CityAmbientTraffic>();
+        traffic.Initialize(route, model, driver, new Transform[0], 1, 30f);
+        var type = typeof(CityAmbientTraffic);
+        type.GetMethod("CacheSignals", Private).Invoke(traffic, new object[] { Array.Empty<CarTrafficLight>() });
+        type.GetField("nextSignalRefresh", Private).SetValue(traffic, float.MaxValue);
+        var cars = (IList)type.GetField("cars", Private).GetValue(traffic);
+        var car = cars[0];
+        var distance = car.GetType().GetField("Distance");
+        var body = (Rigidbody)car.GetType().GetField("Body").GetValue(car);
+        var halfLength = ((Vector3)car.GetType().GetField("HalfSize").GetValue(car)).z;
+        distance.SetValue(car, route.Length - 8f);
+        type.GetMethod("Place", Private).Invoke(traffic, new[] { car });
+        body.gameObject.SetActive(true);
+
+        var obstruction = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        obstruction.transform.position = route.Finish + route.FinishForward * 12f + Vector3.up;
+        Physics.SyncTransforms();
+        var tick = type.GetMethod("FixedUpdate", Private);
+        float furthest = 0f;
+        for (int i = 0; i < 1200 && body.gameObject.activeSelf; i++)
+        {
+            tick.Invoke(traffic, null);
+            Physics.Simulate(Time.fixedDeltaTime);
+            furthest = Mathf.Max(furthest, (float)distance.GetValue(car));
+        }
+        Require(furthest - halfLength > route.Length, "Ambient vehicle did not clear the finish.");
+        Require(!body.gameObject.activeSelf, "Obstructed ambient vehicle stayed at the finish exit.");
+        Debug.Log("PASS finish exit: ambient vehicle cleared the line and recycled beyond it despite an obstruction.");
     }
 
     static void CheckOncoming(Transform roads, CityDrivingRoute outbound, Vector3 junction,

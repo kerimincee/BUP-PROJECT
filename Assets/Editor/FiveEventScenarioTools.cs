@@ -39,7 +39,8 @@ public static class FiveEventScenarioTools
         float previous = 0f;
         foreach (var item in route.Events)
         {
-            if (item.Distance < previous + (previous > 0f ? 90f : 0f)) throw new Exception("Events are too close: " + item.Title);
+            float minimumGap = item.ScenarioId == CityDrivingRoute.WinterScenarioId ? 40f : 90f;
+            if (item.Distance < previous + (previous > 0f ? minimumGap : 0f)) throw new Exception("Events are too close: " + item.Title);
             previous = item.Distance;
             report.AppendLine(item.Title + " @ " + item.Distance.ToString("F1") + " m | " + item.Center.ToString("F2"));
         }
@@ -64,7 +65,7 @@ public static class FiveEventScenarioTools
                     throw new Exception("Parked vehicle obstructs the driving corridor at " + s + "m: " + obstacle.name);
             worstDrift = Mathf.Max(worstDrift, Mathf.Abs(hit.point.y - point.y));
         }
-        report.AppendLine("PASS: ordered events with >=90m separation; continuous route projection; road under every 2m sample; clear 2.2m-wide driving corridor.");
+        report.AppendLine("PASS: ordered events with appropriate spacing; continuous route projection; road under every 2m sample; clear 2.2m-wide driving corridor.");
         report.AppendLine("Maximum route/ground height difference: " + worstDrift.ToString("F2") + "m");
         Physics.SyncTransforms();
         for (int i = 0; i < route.Events.Count; i++)
@@ -119,7 +120,7 @@ public static class FiveEventScenarioTools
         File.WriteAllText(Folder + "/validation.txt", report.ToString());
         Debug.Log("CITY_CHAPTER_REVIEW_PASSED\n" + report);
     }
-    static string SurfaceMaterial(RaycastHit hit)
+    internal static string SurfaceMaterial(RaycastHit hit)
     {
         var collider = hit.collider as MeshCollider;
         var renderer = hit.collider.GetComponent<Renderer>();

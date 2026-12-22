@@ -22,7 +22,10 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
     readonly List<Material> materials = new List<Material>();
     readonly List<ObservationEvent> results = new List<ObservationEvent>();
     readonly List<Renderer> redLamps = new List<Renderer>(), greenLamps = new List<Renderer>();
-    readonly float[] crossingX = { -30f, 0f, 34.5f, 60f };
+    public const int WinterStage = PedestrianEncounterTracker.WinterStage, CrossingCount = WinterStage + 1;
+    public const float WinterCrossingX = 66f;
+    readonly float[] crossingX = { -30f, 0f, 34.5f, 60f, WinterCrossingX };
+    WinterStageEnvironment winter;
     Transform roads, view, vehicle;
     CharacterController walker;
     DrivingExperimentSettings settings;
@@ -74,7 +77,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
         catch (Exception e)
         {
             Debug.LogException(e); message = "Yaya bölümü hazırlanamadı: " + e.Message;
-            if (recorder == null) recorder = new DrivingObservationRecorder(null, 50, "pedestrian_route_v1");
+            if (recorder == null) recorder = new DrivingObservationRecorder(null, 50, "pedestrian_route_v1", CrossingCount);
             Finish(false, message);
         }
     }
@@ -82,14 +85,14 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
     {
         if (Ready) return;
         settings = RemoteDrivingSession.Request != null ? RemoteDrivingSession.Request.configuration : new DrivingExperimentSettings { simulation_type = "pedestrian" };
-        recorder = new DrivingObservationRecorder(null, settings.speed_limit_kmh, "pedestrian_route_v1");
+        recorder = new DrivingObservationRecorder(null, settings.speed_limit_kmh, "pedestrian_route_v1", CrossingCount);
         foreach (var candidate in FindObjectsOfType<Transform>())
             if (candidate.name == "Roads" && candidate.parent != null && candidate.parent.name == "Streets") { roads = candidate; break; }
         if (roads == null || carPrefab == null || truckPrefab == null) throw new InvalidOperationException("Şehir veya araç modelleri eksik.");
         // Both modes reuse MainScene; none of the driver encounter objects are instantiated here.
         foreach (var camera in FindObjectsOfType<Camera>()) camera.gameObject.SetActive(false);
         points.Add(new Vector3(-44, 0.12f, 130.55f));
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < CrossingCount; i++)
         {
             float near = i % 2 == 0 ? 130.55f : 119.25f;
             float far = i % 2 == 0 ? 119.25f : 130.55f;
@@ -97,7 +100,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
             points.Add(new Vector3(crossingX[i], 0.12f, far));
             MakeCrosswalk(crossingX[i], i != 2);
         }
-        points.Add(new Vector3(68, 0.12f, 130.55f));
+        points.Add(new Vector3(68, 0.12f, 119.25f));
         MakeSignal();
         MakeVehicle(truckPrefab, new Vector3(24, 0.1f, 127.5f), new Vector3(2.6f, 3.5f, 8.5f), true);
         var player = new GameObject("PedestrianParticipant"); player.transform.SetParent(transform);
@@ -129,7 +132,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
         MakeSign(new Vector3(68, 1.7f, 130.55f), "VARIŞ", new Color(0.05f, 0.5f, 0.38f));
         previous = player.transform.position; started = Time.time;
         Ready = true; LockCursor(true);
-        recorder.Action("pedestrian_course_started", "WASD/fare; P: oyun içi telefon; Tab: imleç. Dört geçiş, tek güzergâh.");
+        recorder.Action("pedestrian_course_started", "WASD/fare; P: oyun içi telefon; Tab: imleç. Beş geçiş, tek güzergâh.");
         Physics.SyncTransforms();
     }
 
@@ -137,7 +140,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
     void LateUpdate()
     {
         if (!Ready || view == null) { vrHud.Hide(); return; }
-        vrHud.Show(view.GetComponent<Camera>(), "YAYA  |  " + Mathf.Min(Stage + 1, 4) + " / 4",
+        vrHud.Show(view.GetComponent<Camera>(), "YAYA  |  " + Mathf.Min(Stage + 1, CrossingCount) + " / " + CrossingCount,
             message, !Finished && phone ? "MESAJ\nMüsait olduğunda yanıt verir misin?\nBoşluk: yanıt  |  P: kapat"
             : !Finished && notificationVisible ? "YENİ MESAJ\nTelefonu aç: " + G29ButtonBindings.Hint(G29ButtonBindings.Action.Phone, "P") : "");
     }
@@ -213,7 +216,14 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
         routeDistance = DistanceToRoute(local);
         if (Time.time - started > 900 || local.y < -3 || routeDistance > 15)
         { Finish(false, "Süre doldu veya yaya güzergâhının dışına çıkıldı."); return; }
-        if (Stage < 4)
+        if (Stage == WinterStage && winter == null)
+        {
+            winter = new WinterStageEnvironment(Player);
+            message = "Gece ve kar. Kaldırımda görüşü kontrol edin, güvenli boşluğu bekleyin.";
+            recorder.Action("winter_stage_started", "Yaya geçidi · gece ve kar · görüş ayarı 36 m");
+        }
+        winter?.Follow(Player);
+        if (Stage < CrossingCount)
         {
             Vector3 near = points[Stage * 2 + 1];
             if (!armed && Horizontal(local - near).magnitude < 4.5f) Arm();
@@ -224,14 +234,25 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
                 float nearEdge = Stage % 2 == 0 ? 129.1f : 120.7f;
                 float progress = (local.z - nearEdge) * direction;
                 var look = roads.InverseTransformDirection(view.forward);
-                float distance = vehicle != null ? local.x - roads.InverseTransformPoint(vehicle.position).x - 2.2f : -1;
+                float crossingXPosition = Stage == WinterStage ? crossingX[Stage] : local.x;
+                float distance = vehicle != null ? crossingXPosition - roads.InverseTransformPoint(vehicle.position).x - 2.2f : -1;
                 bool passed = vehicle != null && distance < -4.4f;
                 float ttc = vehicle != null && distance >= 0 ? distance / carSpeed : -1;
+                bool vehicleVisible = false, lookingAtVehicle = false;
+                if (Stage == WinterStage && vehicle != null && !passed)
+                {
+                    Vector3 aim = vehicle.position + Vector3.up * 0.8f;
+                    Vector3 directionToVehicle = aim - view.position;
+                    vehicleVisible = directionToVehicle.sqrMagnitude <= 30f * 30f &&
+                        !Physics.Linecast(view.position, aim, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    lookingAtVehicle = vehicleVisible && Vector3.Dot(view.forward, directionToVehicle.normalized) >= 0.92f;
+                }
                 tracker.Tick(new PedestrianEncounterTracker.Frame { delta_s = dt, time_s = Time.time - started,
                     progress_m = progress, lateral_m = local.x - crossingX[Stage], speed_mps = speed, green = Green, phone = phone,
                     looking_left = look.x < -0.65f, looking_right = look.x > 0.65f, vehicle_passed = passed,
                     vehicle_distance_m = vehicle != null ? Mathf.Max(0, distance) : -1, vehicle_ttc_s = ttc,
                     vehicle_clearance_m = VehicleClearance(local), contact = contact,
+                    vehicle_visible = vehicleVisible, looking_at_vehicle = lookingAtVehicle,
                     inside_blind_zone = Stage == 2 && local.x >= 28.25f && local.x <= 32.25f && local.z >= 126.2f && local.z <= 129.1f });
                 lastCrossProgress = progress;
                 if (tracker.Entered && Time.time >= nextLook)
@@ -244,13 +265,13 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
                     var result = tracker.Result(); results.Add(result); recorder.Event(result);
                     Stage++; waypoint = Stage * 2 + 1; armed = false; tracker = null;
                     if (vehicle != null) { Destroy(vehicle.gameObject); vehicle = null; }
-                    message = Stage < 4 ? "Kaldırımı takip ederek sıradaki geçişe ilerleyin." : "Son geçiş tamamlandı. Varış işaretine yürüyün.";
+                    message = Stage < CrossingCount ? "Kaldırımı takip ederek sıradaki geçişe ilerleyin." : "Son geçiş tamamlandı. Varış işaretine yürüyün.";
                     notificationVisible = false;
                 }
             }
         }
-        if (Stage < 4 && waypoint == Stage * 2 + 1 && Horizontal(local - points[waypoint]).magnitude < 1.2f) waypoint++;
-        if (Stage >= 4 && Horizontal(local - points[points.Count - 1]).magnitude < 1.5f) { Finish(true, "Dört yaya karşılaşması ve güzergâh tamamlandı."); return; }
+        if (Stage < CrossingCount && waypoint == Stage * 2 + 1 && Horizontal(local - points[waypoint]).magnitude < 1.2f) waypoint++;
+        if (Stage >= CrossingCount && Horizontal(local - points[points.Count - 1]).magnitude < 1.5f) { Finish(true, "Beş yaya karşılaşması ve güzergâh tamamlandı."); return; }
         foreach (var lamp in redLamps) lamp.sharedMaterial = Green ? lampOff : redOn;
         foreach (var lamp in greenLamps) lamp.sharedMaterial = Green ? greenOn : lampOff;
         guidance.SetPosition(0, walker.transform.position + Vector3.up * 0.08f);
@@ -268,12 +289,17 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
             notificationVisible = true; notification.Play();
             recorder.Action("phone_notification", "Yeni mesaj: Müsait olduğunda yanıt verir misin?");
         }
-        if (Stage == 2 || Stage == 3)
+        if (Stage == 2 || Stage == 3 || Stage == WinterStage)
         {
             carSpeed = (Stage == 3 ? settings.fast_vehicle_speed_kmh : 30) / 3.6f;
-            carOriginX = crossingX[Stage] - carSpeed * (Stage == 3 ? 5.5f : 8f) - 2.2f;
+            carOriginX = crossingX[Stage] - carSpeed * (Stage == 3 ? 5.5f : Stage == WinterStage ? 6f : 8f) - 2.2f;
             carZ = 122.65f; carStarted = Time.time;
             vehicle = MakeVehicle(carPrefab, new Vector3(carOriginX, 0.1f, carZ), new Vector3(1.8f, 1.5f, 4.4f), false);
+            if (Stage == WinterStage)
+            {
+                WinterStageEnvironment.AddHeadlight(vehicle, new Vector3(-0.58f, 0.63f, 2.05f), 42f);
+                WinterStageEnvironment.AddHeadlight(vehicle, new Vector3(0.58f, 0.63f, 2.05f), 42f);
+            }
         }
     }
     void MoveTraffic(Vector3 player)
@@ -314,6 +340,8 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
     void Finish(bool complete, string reason)
     {
         if (saved) return;
+        winter?.Dispose();
+        winter = null;
         if (!Finished && tracker != null && !tracker.Exited) recorder?.Event(tracker.Result());
         if (!Finished) { finalComplete = complete; finalReason = reason; }
         Finished = true; finishedAt = Time.time; LockCursor(false);
@@ -439,7 +467,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
         var title = new GUIStyle(GUI.skin.label) { fontSize = 23, wordWrap = true, normal = { textColor = Color.white } };
         var body = new GUIStyle(title) { fontSize = 16 };
         GUI.Box(new Rect(22, 20, Mathf.Min(width - 44, 680), 148), GUIContent.none);
-        GUI.Label(new Rect(40, 30, 620, 34), "BUP / YAYA   ·   " + (Finished ? "Oturum sonu" : "Güzergâh " + Mathf.Min(Stage + 1, 4) + "/4"), title);
+        GUI.Label(new Rect(40, 30, 620, 34), "BUP / YAYA   ·   " + (Finished ? "Oturum sonu" : "Güzergâh " + Mathf.Min(Stage + 1, CrossingCount) + "/" + CrossingCount), title);
         GUI.Label(new Rect(40, 70, Mathf.Min(width - 90, 610), 60), message, body);
         GUI.Label(new Rect(40, 133, 620, 30), "WASD: yürü  ·  Fare: bak  ·  P: telefon  ·  Tab: imleç  ·  Esc: bitir", body);
         if (notificationVisible && !phone) GUI.Box(new Rect(width - 330, 30, 300, 80), "Yeni mesaj\nP tuşuyla telefonu açabilirsin.");
@@ -449,7 +477,7 @@ public sealed class PedestrianRouteScenario : MonoBehaviour
             GUI.Label(new Rect(width - 310, height - 420, 250, 50), "MESAJLAR", title);
             GUI.Label(new Rect(width - 310, height - 350, 245, 160), "Müsait olduğunda yanıt verir misin?\n\nBoşluk: yanıt ver\nP: telefonu kapat", body);
         }
-        if (Finished) GUI.Label(new Rect(40, 190, width - 80, 90), results.Count + "/4 karşılaşma tamamlandı. Sonuçlar kaydediliyor.\nEnter ile veya birkaç saniye sonra bekleme ekranına dönülür.", body);
+        if (Finished) GUI.Label(new Rect(40, 190, width - 80, 90), results.Count + "/" + CrossingCount + " karşılaşma tamamlandı. Sonuçlar kaydediliyor.\nEnter ile veya birkaç saniye sonra bekleme ekranına dönülür.", body);
         else if (Cursor.lockState != CursorLockMode.Locked && GUI.Button(new Rect(width / 2 - 140, height / 2 - 25, 280, 50), "Yürümeye devam et")) LockCursor(true);
         GUI.matrix = old;
     }
