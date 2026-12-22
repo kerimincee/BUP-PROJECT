@@ -52,7 +52,7 @@ public static class PedestrianCourseTools
         foreach (var t in UnityEngine.Object.FindObjectsOfType<Transform>()) if (t.name == "Roads" && t.parent != null && t.parent.name == "Streets") roads = t;
         if (roads == null) throw new Exception("MainScene streets missing.");
         var report = new StringBuilder();
-        var xs = new[] { -30f, 0f, 34.5f, 60f };
+        var xs = new[] { -30f, 0f, 34.5f, 60f, PedestrianRouteScenario.WinterCrossingX };
         foreach (float x in xs)
         {
             for (float z = 118.9f; z <= 130.7f; z += 0.35f)
@@ -67,14 +67,14 @@ public static class PedestrianCourseTools
         {
             foreach (float z in new[] { 119.25f, 130.55f })
             {
-                bool used = z < 125 ? (x >= -30 && x <= 0) || (x >= 34.5f && x <= 60) : x <= -30 || (x >= 0 && x <= 34.5f) || x >= 60;
+                bool used = z < 125 ? (x >= -30 && x <= 0) || (x >= 34.5f && x <= 60) || x >= PedestrianRouteScenario.WinterCrossingX : x <= -30 || (x >= 0 && x <= 34.5f) || (x >= 60 && x <= PedestrianRouteScenario.WinterCrossingX);
                 if (!used) continue;
                 var point = roads.TransformPoint(new Vector3(x, 0.1f, z));
                 if (!Physics.Raycast(point + Vector3.up * 3, Vector3.down, out var hit, 6, ~0, QueryTriggerInteraction.Ignore)) throw new Exception("No sidewalk at " + point);
                 if (hit.point.y > point.y + 0.7f) throw new Exception("Sidewalk obstruction " + hit.collider.name + " at " + point + " local x=" + x + " z=" + z);
             }
         }
-        report.AppendLine("PASS: continuous sidewalk surface, four crossings, isolated driver/pedestrian resource.");
+        report.AppendLine("PASS: continuous sidewalk surface, five crossings, isolated driver/pedestrian resource.");
         File.WriteAllText("Logs/PedestrianReview/geometry.txt", report.ToString());
         Debug.Log(report);
     }

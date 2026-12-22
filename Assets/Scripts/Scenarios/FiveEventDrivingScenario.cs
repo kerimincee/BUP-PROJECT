@@ -72,6 +72,19 @@ public class FiveEventDrivingScenario : MonoBehaviour
     Vector2 scroll;
     CityDrivingRoute.Event Current => Layout != null && stage < Layout.Events.Count ? Layout.Events[stage] : null;
 
+    WinterStageEnvironment winter;
+    GameObject snowCover;
+    float winterEntrySpeed = -1f, winterBrakeAt = -1f, winterBrakingTravel = -1f;
+    bool IsWinter => Current != null && Current.ScenarioId == CityDrivingRoute.WinterScenarioId;
+
+    void EndWinter()
+    {
+        winter?.Dispose();
+        winter = null;
+        if (snowCover != null) Destroy(snowCover);
+        snowCover = null;
+    }
+
     float countdownEnds;
     bool countdownHolding, previousKinematic;
     int Countdown => countdownHolding ? Mathf.Max(1, Mathf.CeilToInt(countdownEnds - Time.time)) : 0;
@@ -131,7 +144,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
         CreateNotification();
         previousVehiclePosition = body.position;
         startTime = Time.time;
-        observation = new DrivingObservationRecorder(NetworkingManager.Instance != null ? NetworkingManager.Instance.participantCode : null, speedLimitKmh);
+        observation = new DrivingObservationRecorder(NetworkingManager.Instance != null ? NetworkingManager.Instance.participantCode : null, speedLimitKmh, plannedEncounters: Layout.Events.Count);
         var measuredCars = new List<Rigidbody>();
         foreach (var traffic in FindObjectsOfType<CityAmbientTraffic>()) measuredCars.AddRange(traffic.VehicleBodies);
         drivingRules = new DrivingRuleMonitor(Layout, body, speedLimitKmh, observation.Assessment, FindObjectsOfType<CarTrafficLight>(), measuredCars);
@@ -182,7 +195,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
             actor.Root.rotation = Quaternion.LookRotation(-definition.Right);
             // The opening event checks approach speed at a marked crossing.
             // Keep the template inactive until an event has a pedestrian who will actually cross.
-            root.SetActive(i > 0);
+            root.SetActive(i > 0 && definition.ScenarioId != CityDrivingRoute.WinterScenarioId);
             actors.Add(actor);
             SetAnimation(actor, 0f);
             if (definition.Occluded)
@@ -192,6 +205,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
             }
         }
         CreateCrosswalk(Layout.Events[0]);
+        CreateCrosswalk(Layout.Events[Layout.Events.Count - 1]);
         CreateSpeedSign(Layout.Events[0]);
         CreateFinishLine();
         Physics.SyncTransforms();
@@ -218,6 +232,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
         if ((!ready && !countdownHolding) || vehicle == null) { vrHud.Hide(); return; }
         if (vrView == null || !vrView.isActiveAndEnabled) vrView = ScenarioVrHud.FindView(vehicle.transform);
         var camera = vrView;
+        winter?.AttachDrivingFog(camera != null ? camera : Camera.main);
         if (countdownHolding)
         {
             vrHud.Show(camera, "Sürüş başlıyor", Countdown.ToString(), "");
@@ -243,6 +258,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
     void OnDisable()
     {
         ReleaseCountdown();
+        EndWinter();
         vrHud.Hide();
     }
 
@@ -256,6 +272,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
         if (!ready || finished || Time.deltaTime <= 0f) return;
         float speed = CurrentSpeed();
         Vector3 position = body.position;
+        winter?.Follow(vehicle.transform);
         UpdateActors();
         // Restrict projection to the current stretch; a nearby future street cannot skip a checkpoint.
         float projected = Layout.Project(position, Mathf.Max(0f, progress - 15f), Mathf.Min(Layout.Length, progress + 45f), out lateralDistance);
@@ -287,18 +304,26 @@ public class FiveEventDrivingScenario : MonoBehaviour
             return;
         }
         var item = Current;
+        if (IsWinter && winter == null)
+        {
+            winter = new WinterStageEnvironment(vehicle.transform, vehicle.GetComponentsInChildren<WheelCollider>(),
+                WinterStageEnvironment.DrivingVisibilityMetres);
+            snowCover = WinterRoadSnow.Create(Layout, Mathf.Max(0f, progress - 6f), transform);
+            winterEntrySpeed = speed;
+            observation?.Action("winter_stage_started", $"Gece, kar ve buzlanma · görüş ayarı {WinterStageEnvironment.DrivingVisibilityMetres:0} m");
+        }
         float distance = Vector3.Dot(item.Center - position, item.Forward);
         float lateral = Mathf.Abs(Vector3.Dot(position - item.Center, item.Right) - CityDrivingRoute.LaneOffset);
         bool aligned = onRoute && lateral < 4f && Vector3.Dot(vehicle.transform.forward, item.Forward) > 0.6f;
         float routeRemaining = item.Distance - progress;
         if (phase == Phase.Feedback && Time.time >= feedbackUntil) BeginTransit();
         if (phase == Phase.Transit && onRoute && routeRemaining <= eventArmDistance && routeRemaining > 0f &&
-            (stage == 0 || progress - lastEventProgress > 25f))
+            (stage == 0 || IsWinter || progress - lastEventProgress > 25f))
         {
             phase = Phase.Approach;
             eventStart = Time.time;
             if (vehicle.breaking > 0.1f && previousBrake > 0.1f) brakeStatus = "already_braking_at_entry";
-            status = item.Occluded ? "Park etmiş araçlar görüşü daraltıyor. Hızınızı görüş mesafesine göre seçin."
+            status = IsWinter ? "Gece, kar ve buzlanma. Hızınızı düşürün, güvenli duruşa hazır olun." : item.Occluded ? "Park etmiş araçlar görüşü daraltıyor. Hızınızı görüş mesafesine göre seçin."
                 : item.ScenarioId == 1 ? "Yaya geçidine yaklaşıyorsunuz. Koşullara göre hızınızı azaltın."
                 : "Yolu ve kaldırım kenarlarını gözlemleyin.";
         }
@@ -308,6 +333,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
             if (brakeStatus == "not_pressed" && vehicle.breaking > 0.1f && previousBrake <= 0.1f)
             {
                 firstBrakeDistance = frontDistance; brakeStatus = "measured";
+                if (IsWinter) winterBrakeAt = projected;
                 observation?.Action("event_brake_started", item.Title + ": ön tampon geçiş merkezinden " + frontDistance.ToString("F1") + " m önce");
             }
             if (speed < 1f && aligned)
@@ -315,7 +341,12 @@ public class FiveEventDrivingScenario : MonoBehaviour
                 if (eventStopAt < 0f) eventStopAt = Time.time;
                 if (Time.time - eventStopAt >= 0.5f)
                 {
-                    if (eventStopDistance < 0f && frontDistance > 0f) eventStopDistance = frontDistance;
+                    if (eventStopDistance < 0f && frontDistance > 0f)
+                    {
+                        eventStopDistance = frontDistance;
+                        if (IsWinter && winterBrakeAt >= 0f)
+                            winterBrakingTravel = Mathf.Max(0f, projected - winterBrakeAt);
+                    }
                     if (item.MarkedCrossing && frontDistance <= 1.3f && distance + (drivingRules != null ? drivingRules.RearExtent : 2.4f) >= -1.3f) stoppedOnCrossing = true;
                 }
             }
@@ -335,7 +366,10 @@ public class FiveEventDrivingScenario : MonoBehaviour
             bool notificationReady = item.ScenarioId != 5 || (notified && (Time.time - hazardTime >= 1.2f || distance < 15f));
             // A courteous early stop must let the pedestrian cross, rather than require the driver to move closer.
             bool waitingEarly = speed < 2f && distance <= 45f && Time.time - eventStart > 1.5f;
-            if (stage > 0 && !released && aligned && distance > 0f && (distance <= trigger || waitingEarly) && notificationReady)
+            bool hazardInRange = IsWinter
+                ? distance <= WinterStageEnvironment.DrivingVisibilityMetres - 6f
+                : distance <= trigger || waitingEarly;
+            if (stage > 0 && !released && aligned && distance > 0f && hazardInRange && notificationReady)
             {
                 released = true;
                 phase = Phase.Hazard;
@@ -343,6 +377,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
                 speedAtHazard = speed;
                 reactionMeasurement.Begin(Time.time, speed, vehicle.breaking);
                 reaction = reactionMeasurement.Seconds; reactionStatus = reactionMeasurement.Status;
+                actors[stage].Root.gameObject.SetActive(true);
                 actors[stage].Walking = true;
                 observation?.Action("pedestrian_released", "scenario_" + item.ScenarioId);
                 status = "Yaya yolda. Kontrollü frenleyip güvenli geçişini bekleyin.";
@@ -415,7 +450,9 @@ public class FiveEventDrivingScenario : MonoBehaviour
     void FinishEvent(bool missed)
     {
         var item = Current;
-        bool appropriateApproach = (decisionSpeed >= 0f && decisionSpeed <= item.ApproachSpeed) || (stage > 0 && yielded);
+        bool winterEvent = IsWinter;
+        bool appropriateApproach = (decisionSpeed >= 0f && decisionSpeed <= item.ApproachSpeed) ||
+            (!winterEvent && stage > 0 && yielded);
         string reason = missed || !decision ? "Yaklaşma ölçümü alınamadı" : collision ? "Çarpışma/temas" : nearMiss ? "Yayaya tehlikeli yaklaşma"
             : unsafePass ? "Yaya geçişi tamamlanmadan geçildi" : phoneOpened ? "Sürüş sırasında telefon açıldı"
             : overspeed >= 0.5f ? "Hız sınırı aşıldı" : !appropriateApproach ? "Yaklaşma hızı koşullara uygun değildi"
@@ -444,6 +481,8 @@ public class FiveEventDrivingScenario : MonoBehaviour
             measurement_version = 2, reaction_status = reactionStatus, brake_status = brakeStatus,
             first_brake_distance_m = firstBrakeDistance, stop_distance_m = eventStopDistance, stopped_on_crossing = stoppedOnCrossing,
             approach_observed = !missed && decision,
+            winter_entry_speed_kmh = winterEvent ? winterEntrySpeed : -1f,
+            winter_braking_travel_m = winterEvent ? winterBrakingTravel : -1f,
             findings = findings, positives = positives,
             max_speed_kmh = maxSpeed, overspeed_s = overspeed, decision_speed_kmh = decisionSpeed, reaction_s = reaction,
             closest_pedestrian_m = closest == float.MaxValue ? -1f : closest, phone_opened = phoneOpened,
@@ -453,6 +492,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
         phase = stage < Layout.Events.Count ? Phase.Feedback : Phase.Finish;
         feedbackUntil = Time.time + 4f;
         status = "Bu kesim değerlendirildi. Sonraki kesime güvenle ilerleyin.";
+        if (IsWinter) BeginTransit();
         WriteResults();
     }
 
@@ -607,7 +647,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
     }
     static void SetAnimation(Actor actor, float speed)
     {
-        if (actor.Animator == null) return;
+        if (actor.Animator == null || !actor.Animator.isActiveAndEnabled || !actor.Animator.isInitialized) return;
         actor.Animator.SetFloat("Speed", Mathf.Clamp01(speed));
         actor.Animator.speed = speed > 0f ? Mathf.Clamp(speed / actor.AnimationScale, 0.6f, 3f) : 1f;
     }
@@ -659,10 +699,11 @@ public class FiveEventDrivingScenario : MonoBehaviour
     }
     void StopDriving()
     {
+        EndWinter();
         if (vehicle == null || body == null) return;
         vehicle.IsPlayer = false; body.velocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.isKinematic = true;
     }
-    void Complete() { drivingRules?.Finish(Time.time, CurrentSpeed()); observation?.End("completed", "Beş olay ve bitiş çizgisi geçişi tamamlandı"); finished = true; phase = Phase.Complete; status = "GÖREV TAMAMLANDI"; StopDriving(); WriteResults(); if (RemoteDrivingSession.Request != null) StartCoroutine(CloseRemoteGame()); }
+    void Complete() { drivingRules?.Finish(Time.time, CurrentSpeed()); observation?.End("completed", "Altı olay ve bitiş çizgisi geçişi tamamlandı"); finished = true; phase = Phase.Complete; status = "GÖREV TAMAMLANDI"; StopDriving(); WriteResults(); if (RemoteDrivingSession.Request != null) StartCoroutine(CloseRemoteGame()); }
     void Abort(string reason) { drivingRules?.Finish(Time.time, body != null ? CurrentSpeed() : 0f); observation?.End("aborted", reason); failure = reason; finished = true; status = "Bölüm tamamlanamadı"; StopDriving(); WriteResults(); if (RemoteDrivingSession.Request != null) StartCoroutine(CloseRemoteGame()); }
     IEnumerator CloseRemoteGame() { yield return new WaitForSecondsRealtime(1f); if (RemoteDrivingSession.Persistent) NetworkingManager.Instance.ReturnToMainMenu(); else Application.Quit(); }
     void WriteResults()
@@ -707,8 +748,9 @@ public class FiveEventDrivingScenario : MonoBehaviour
         scroll = GUILayout.BeginScrollView(scroll);
         GUILayout.Label("MAHALLE SÜRÜŞÜ", ProfessionalGUI.Section);
         GUILayout.Label("F8: direksiyon · F9: düğme atama", ProfessionalGUI.Muted);
-        ProfessionalGUI.DrawProgress(results.Count / 5f, Color.cyan);
-        GUILayout.Label(results.Count + " / 5 olay değerlendirildi", ProfessionalGUI.Muted);
+        int eventCount = Layout != null ? Layout.Events.Count : 6;
+        ProfessionalGUI.DrawProgress(results.Count / (float)eventCount, Color.cyan);
+        GUILayout.Label(results.Count + " / " + eventCount + " olay değerlendirildi", ProfessionalGUI.Muted);
         GUILayout.Label(CurrentSpeed().ToString("0") + " km/sa", ProfessionalGUI.Speed);
         GUILayout.Label(status, ProfessionalGUI.Label);
         if (ready && !finished)
@@ -731,7 +773,7 @@ public class FiveEventDrivingScenario : MonoBehaviour
                 GUILayout.Label((r.passed ? "✓ " : "✗ ") + r.title, ProfessionalGUI.Label);
                 GUILayout.Label(r.reason, ProfessionalGUI.Muted);
             }
-            GUILayout.Label("Başarılı: " + results.FindAll(r => r.passed).Count + " / 5", ProfessionalGUI.Section);
+            GUILayout.Label("Başarılı: " + results.FindAll(r => r.passed).Count + " / " + eventCount, ProfessionalGUI.Section);
             GUILayout.Label(filePath.Length > 0 ? "Sonuç kaydı: " + filePath : "Sonuç dosyası yazılamadı.", ProfessionalGUI.Muted);
             if (NetworkingManager.Instance != null && GUILayout.Button("Ana menüye dön", ProfessionalGUI.PrimaryButton)) NetworkingManager.Instance.ReturnToMainMenu();
         }

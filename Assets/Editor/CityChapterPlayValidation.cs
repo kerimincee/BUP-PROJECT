@@ -13,7 +13,7 @@ using VehicleBehaviour;
 public static class CityChapterPlayValidation
 {
     const string SessionKey = "BUP.CityChapter.PlayValidation";
-    static bool spawned, screenshotRequested;
+    static bool spawned, screenshotRequested, winterScreenshot;
     static float driveDistance, previousTime = -1f;
     static FiveEventDrivingScenario scenario;
     static WheelVehicle car;
@@ -84,12 +84,14 @@ public static class CityChapterPlayValidation
                 string failure = (string)Read("failure");
                 if (failure.Length > 0) throw new Exception("Chapter aborted: " + failure);
                 var results = (IList)Read("results");
-                if (results.Count != 5) throw new Exception("Expected five completed encounters, got " + results.Count);
+                if (results.Count != 6) throw new Exception("Expected six completed encounters, got " + results.Count);
+                if (mode == "safe" && !winterScreenshot)
+                    throw new Exception("Winter cockpit camera could not render the depth fog.");
                 int passes = 0;
                 foreach (var result in results)
                     if ((bool)result.GetType().GetField("passed").GetValue(result)) passes++;
-                if (passes != (mode == "distracted" ? 4 : 5)) throw new Exception("Unexpected score: " + passes + "/5, mode=" + mode);
-                string output = "PASS: " + mode + " Play Mode drive; 5 ordered events; " + passes + "/5 passed; finish-line crossing completes chapter.\nCSV: " + Read("filePath");
+                if (passes != (mode == "distracted" ? 5 : 6)) throw new Exception("Unexpected score: " + passes + "/6, mode=" + mode);
+                string output = "PASS: " + mode + " Play Mode drive; 6 ordered events; " + passes + "/6 passed; finish-line crossing completes chapter.\nCSV: " + Read("filePath");
                 File.WriteAllText("Logs/CityReview/play_" + mode + ".txt", output);
                 Debug.Log("CITY_CHAPTER_PLAY_PASSED " + output);
                 Finish(0);
@@ -99,18 +101,28 @@ public static class CityChapterPlayValidation
             float delta = previousTime < 0f ? 0f : Mathf.Min(0.5f, Time.time - previousTime);
             previousTime = Time.time;
             float speed = 20f / 3.6f;
-            if (stage < 5)
+            if (stage < scenario.Layout.Events.Count)
             {
                 var item = scenario.Layout.Events[stage];
                 if (mode == "distracted" && item.ScenarioId == 5 && (bool)Read("notified"))
                     typeof(FiveEventDrivingScenario).GetField("phoneOpened", Flags).SetValue(scenario, true);
-                float yieldDistance = mode == "early_yield" ? 38f : 18f;
+                float yieldDistance = mode == "early_yield" && item.ScenarioId != CityDrivingRoute.WinterScenarioId ? 38f : 18f;
                 if (stage > 0 && item.Distance - driveDistance < yieldDistance)
                 {
                     Vector3 actor = scenario.PedestrianActors[stage].position;
                     float side = Vector3.Dot(actor - item.Center, item.Right);
                     if (side > 0f && ((bool)Read("released") || mode == "early_yield")) speed = 0f;
-                    else if (mode == "early_yield" && (bool)Read("released")) speed = 40f / 3.6f;
+                    else if (mode == "early_yield" && item.ScenarioId != CityDrivingRoute.WinterScenarioId && (bool)Read("released")) speed = 40f / 3.6f;
+                }
+                if (!winterScreenshot && mode == "safe" && item.ScenarioId == CityDrivingRoute.WinterScenarioId &&
+                    item.Distance - driveDistance < 19f)
+                {
+                    var fog = UnityEngine.Object.FindObjectOfType<WinterCameraFog>();
+                    if (fog != null)
+                    {
+                        CaptureWinterView(fog.GetComponent<Camera>());
+                        winterScreenshot = true;
+                    }
                 }
                 if (!screenshotRequested && stage == 1 && (bool)Read("released"))
                 {
@@ -127,7 +139,7 @@ public static class CityChapterPlayValidation
             body.velocity = forward * speed;
             car.breaking = speed < 0.01f ? 1f : 0f;
             // Reaching the final point cannot finish an encounter sequence early.
-            if (stage < 5 && (string)Read("status") == "GÖREV TAMAMLANDI") throw new Exception("Premature completion.");
+            if (stage < scenario.Layout.Events.Count && (string)Read("status") == "GÖREV TAMAMLANDI") throw new Exception("Premature completion.");
         }
         catch (Exception exception)
         {
@@ -136,6 +148,32 @@ public static class CityChapterPlayValidation
             Finish(1);
         }
     }
+    static void CaptureWinterView(Camera camera)
+    {
+        if ((camera.depthTextureMode & DepthTextureMode.Depth) == 0)
+            throw new Exception("The winter cockpit camera has no depth buffer.");
+        var previousTarget = camera.targetTexture;
+        var previousActive = RenderTexture.active;
+        var target = RenderTexture.GetTemporary(960, 540, 24);
+        var image = new Texture2D(960, 540, TextureFormat.RGB24, false);
+        try
+        {
+            camera.targetTexture = target;
+            camera.Render();
+            RenderTexture.active = target;
+            image.ReadPixels(new Rect(0, 0, 960, 540), 0, 0);
+            image.Apply();
+            File.WriteAllBytes("Logs/CityReview/winter_cockpit.png", image.EncodeToPNG());
+        }
+        finally
+        {
+            camera.targetTexture = previousTarget;
+            RenderTexture.active = previousActive;
+            RenderTexture.ReleaseTemporary(target);
+            UnityEngine.Object.Destroy(image);
+        }
+    }
+
     static void Finish(int code)
     {
         string stale = "Logs/CityReview/play_" + mode + (code == 0 ? "_failure.txt" : ".txt");

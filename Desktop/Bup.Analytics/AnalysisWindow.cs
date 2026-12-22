@@ -97,6 +97,9 @@ public sealed class AnalysisWindow : Window
             card.Children.Add(MainWindow.Label("Tepki: " + DrivingReport.Reaction(e, session), 14));
             card.Children.Add(MainWindow.Label("İlk fren (ön tampon → geçiş merkezi): " + DrivingReport.Brake(e), 14));
             card.Children.Add(MainWindow.Label("Durma mesafesi: " + (e.measurement_version < 2 ? "Eski kayıtta kaydedilmedi" : e.stop_distance_m >= 0 ? DrivingReport.Distance(e.stop_distance_m) : "Geçişten önce durma kaydı yok"), 14));
+            if (e.winter_entry_speed_kmh >= 0)
+                card.Children.Add(MainWindow.Label("Kış etabına giriş hızı: " + Metric(e.winter_entry_speed_kmh, "km/sa") +
+                    " · İlk frenden duruşa kat edilen mesafe: " + Metric(e.winter_braking_travel_m, "m"), 14));
             if (e.measurement_version >= 2) card.Children.Add(MainWindow.Label("Yaya geçidi üstünde durma: " + (e.stopped_on_crossing ? "Evet" : e.approach_observed ? "Hayır (olay izlenirken)" : "Yaklaşma ölçümü eksik; değerlendirilemez"), 14));
             if (e.findings?.Count > 0) foreach (var finding in e.findings) card.Children.Add(MainWindow.Label("Hata: " + finding, 13, "#B91C1C"));
             else if (!e.passed) card.Children.Add(MainWindow.Label(e.reason, 13, "#B91C1C"));
@@ -107,7 +110,8 @@ public sealed class AnalysisWindow : Window
     }
     void AddPedestrianDetails(ObservationSession session)
     {
-        body.Children.Add(MainWindow.Label($"{session.events.Count(e => e.pedestrian?.outcome == "correct")} olumlu / 4 karşılaşma · {session.duration_s:F1} saniye", 22));
+        int planned = session.planned_encounters > 0 ? session.planned_encounters : 4;
+        body.Children.Add(MainWindow.Label($"{session.events.Count(e => e.pedestrian?.outcome == "correct")} olumlu / {planned} karşılaşma · {session.duration_s:F1} saniye", 22));
         if (session.status != "completed") body.Children.Add(MainWindow.Label("Oturum tamamlanmadı: " + session.end_reason, 14, "#B45309"));
         body.Children.Add(MainWindow.Label("Işık kararı, oyun içi telefon, görüş noktasında durma ve hızlı aracı bekleme ayrı ölçülür. Tamamlanmayan karşılaşmalar başarılı sayılmaz.", 14));
         foreach (var e in session.events)
@@ -125,6 +129,9 @@ public sealed class AnalysisWindow : Window
                     card.Children.Add(MainWindow.Label($"Görüş noktasında durma: {Yes(m.stopped_at_visibility_edge)} · Sol kontrol: {Yes(m.checked_left)} · Sağ kontrol: {Yes(m.checked_right)}", 14));
                     card.Children.Add(MainWindow.Label("Tanımlı kamyon ön bölgesine giriş: " + Yes(m.entered_blind_zone), 14));
                 }
+                if (e.scenario_id == 5)
+                    card.Children.Add(MainWindow.Label("Araç görünür olduktan sonra ilk kamera yönelimi: " +
+                        Metric(m.first_vehicle_look_s, "sn"), 14));
                 if (e.scenario_id >= 3)
                 {
                     card.Children.Add(MainWindow.Label("Yola girişte araç mesafesi: " + Metric(m.vehicle_distance_m, "m") + " · Geçiş noktasına varış süresi: " + Metric(m.vehicle_ttc_s, "sn"), 14));
@@ -133,7 +140,7 @@ public sealed class AnalysisWindow : Window
             }
             body.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 4, 0, 12), Child = card });
         }
-        if (session.events.Count < 4) body.Children.Add(MainWindow.Label($"{4 - session.events.Count} karşılaşma için sonuç kaydı yok; değerlendirilmedi.", 14, "#B45309"));
+        if (session.events.Count < planned) body.Children.Add(MainWindow.Label($"{planned - session.events.Count} karşılaşma için sonuç kaydı yok; değerlendirilmedi.", 14, "#B45309"));
         body.Children.Add(MainWindow.Label("Davranış zaman çizelgesi", 21));
         body.Children.Add(Table(session.actions.Select(a => new { Zaman = a.time_s.ToString("F1") + " sn", Davranış = a.kind, Ayrıntı = a.detail }), ("Zaman", "Zaman"), ("Davranış", "Davranış"), ("Ayrıntı", "Ayrıntı")));
         body.Children.Add(MainWindow.ActionButton("Yaya sonuçlarını CSV olarak kaydet", () =>

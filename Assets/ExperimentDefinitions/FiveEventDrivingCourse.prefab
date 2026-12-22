@@ -1495,7 +1495,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   ShortName: five_event_course
-  Name: Güvenli Sürüş - 5 Olaylık Bölüm
+  Name: Güvenli Sürüş - 6 Olaylık Bölüm
   Scene: MainScene
   Roles:
   - Name: Driver
